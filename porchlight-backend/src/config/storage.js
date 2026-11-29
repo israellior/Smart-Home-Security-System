@@ -9,7 +9,8 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 /**
- * Clip storage: Cloudflare R2, spoken to over the S3 API.
+ * Clip storage: an Amazon S3 bucket (Cloudflare R2 until the move to AWS).
+ * Any S3-compatible store works; see STORAGE_ENDPOINT below.
  *
  * The server never carries a byte of video. It hands the doorbell a
  * short-lived URL to PUT to and hands a viewer a short-lived URL to GET
@@ -43,7 +44,23 @@ const PLAYBACK_URL_TTL_SECONDS = 900;
 
 const CONTENT_TYPE = 'video/mp4';
 
-const { R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET } = process.env;
+const {
+  STORAGE_BUCKET,
+  // A dedicated IAM user's key, not the instance role. A presigned URL
+  // dies with the credentials that signed it, and the role's credentials
+  // are temporary - a two-hour URL for a face photo or an OTA bundle,
+  // signed late in their life, would stop working within minutes. A
+  // user's key lasts as long as the URL asks. See infra/terraform/iam.tf.
+  STORAGE_ACCESS_KEY_ID,
+  STORAGE_SECRET_ACCESS_KEY,
+  // Only for an S3-compatible store that is not AWS - an R2 bucket for
+  // local development, say. Unset in production, which means Amazon S3.
+  STORAGE_ENDPOINT,
+  // Set in production by compose.yaml; S3 needs the bucket's own region.
+  AWS_REGION
+} = process.env;
+
+const BUCKET = STORAGE_BUCKET;
 
 /**
  * Clip storage is optional. Without it the rest of the app - accounts,
@@ -53,14 +70,21 @@ const { R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET } = pro
  * the behaviour it already has for every other transient failure.
  */
 export const storageConfigured = Boolean(
-  R2_ACCOUNT_ID && R2_ACCESS_KEY_ID && R2_SECRET_ACCESS_KEY && R2_BUCKET
+  STORAGE_BUCKET &&
+    STORAGE_ACCESS_KEY_ID &&
+    STORAGE_SECRET_ACCESS_KEY &&
+    (STORAGE_ENDPOINT || AWS_REGION)
 );
 
 const client = storageConfigured
   ? new S3Client({
-      region: 'auto',
-      endpoint: `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
-      credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY },
+      // R2 and its kind take 'auto'; AWS wants the bucket's region.
+      region: STORAGE_ENDPOINT ? 'auto' : AWS_REGION,
+      ...(STORAGE_ENDPOINT && { endpoint: STORAGE_ENDPOINT }),
+      credentials: {
+        accessKeyId: STORAGE_ACCESS_KEY_ID,
+        secretAccessKey: STORAGE_SECRET_ACCESS_KEY
+      },
 
       // These two lines are the whole reason uploads work, and they are
       // not a tuning knob.
@@ -75,7 +99,8 @@ const client = storageConfigured
       // From our side that failure is invisible: we generate a URL that
       // looks perfectly good, and the device sees a non-2xx it can only
       // retry forever. Verified against the live bucket with a client
-      // that sends exactly urllib's headers and nothing else.
+      // that sends exactly urllib's headers and nothing else. This is
+      // the SDK's behaviour, not R2's - it applies to S3 just the same.
       requestChecksumCalculation: 'WHEN_REQUIRED',
       responseChecksumValidation: 'WHEN_REQUIRED'
     })
@@ -93,8 +118,8 @@ function requireClient() {
  * split exists so "an object nobody confirmed" is answerable by prefix,
  * which lets a bucket lifecycle rule expire them with no cron job and no
  * sweeper process of ours. The move costs one server-side copy and one
- * delete per clip - no egress, and well inside R2's free operation
- * allowance.
+ * delete per clip - no egress, about half a cent per thousand clips on S3
+ * (deletes are free).
  *
  * encodeURIComponent because an eventId is chosen by the device and only
  * promised to be a string. A UUID passes through unchanged, so the
@@ -142,7 +167,7 @@ export async function signUpload(deviceId, eventId, { bytes } = {}) {
   const url = await getSignedUrl(
     requireClient(),
     new PutObjectCommand({
-      Bucket: R2_BUCKET,
+      Bucket: BUCKET,
       Key: key,
       ContentType: CONTENT_TYPE,
       ...(sized && { ContentLength: bytes })
@@ -170,7 +195,7 @@ export async function signUpload(deviceId, eventId, { bytes } = {}) {
 export async function signPlayback(deviceId, eventId) {
   const url = await getSignedUrl(
     requireClient(),
-    new GetObjectCommand({ Bucket: R2_BUCKET, Key: clipKey(deviceId, eventId) }),
+    new GetObjectCommand({ Bucket: BUCKET, Key: clipKey(deviceId, eventId) }),
     { expiresIn: PLAYBACK_URL_TTL_SECONDS }
   );
 
@@ -183,7 +208,7 @@ export async function signPlayback(deviceId, eventId) {
 /** Size of an object, or null if it isn't there. */
 async function sizeOf(key) {
   try {
-    const head = await requireClient().send(new HeadObjectCommand({ Bucket: R2_BUCKET, Key: key }));
+    const head = await requireClient().send(new HeadObjectCommand({ Bucket: BUCKET, Key: key }));
     return head.ContentLength ?? null;
   } catch (err) {
     // NotFound is an answer, not a failure: the caller is asking about
@@ -226,16 +251,16 @@ export async function promoteUpload(deviceId, eventId) {
 
   await s3.send(
     new CopyObjectCommand({
-      Bucket: R2_BUCKET,
+      Bucket: BUCKET,
       Key: to,
-      CopySource: `${R2_BUCKET}/${from}`,
+      CopySource: `${BUCKET}/${from}`,
       ContentType: CONTENT_TYPE,
       MetadataDirective: 'REPLACE'
     })
   );
 
   try {
-    await s3.send(new DeleteObjectCommand({ Bucket: R2_BUCKET, Key: from }));
+    await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: from }));
   } catch (err) {
     console.error(`Could not remove pending clip ${from}:`, err.message);
   }
@@ -245,7 +270,7 @@ export async function promoteUpload(deviceId, eventId) {
 
 // Deletes in flight at once. A doorbell being deleted or a week of clips
 // expiring can be hundreds of objects, and one request each all at once is
-// a burst R2 has no reason to enjoy.
+// a burst the bucket has no reason to enjoy.
 const DELETE_CONCURRENCY = 16;
 
 /**
@@ -273,7 +298,7 @@ async function deleteKeys(keys) {
     const results = await Promise.allSettled(
       keys
         .slice(i, i + DELETE_CONCURRENCY)
-        .map((Key) => s3.send(new DeleteObjectCommand({ Bucket: R2_BUCKET, Key })))
+        .map((Key) => s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key })))
     );
     failed += results.filter((r) => r.status === 'rejected').length;
   }
@@ -301,7 +326,7 @@ export async function signReleaseUpload(version, bytes) {
   const url = await getSignedUrl(
     requireClient(),
     new PutObjectCommand({
-      Bucket: R2_BUCKET,
+      Bucket: BUCKET,
       Key: releaseKey(version),
       ContentType: BUNDLE_TYPE,
       ContentLength: bytes
@@ -318,7 +343,7 @@ export async function signReleaseUpload(version, bytes) {
 export async function signReleaseDownload(version) {
   return getSignedUrl(
     requireClient(),
-    new GetObjectCommand({ Bucket: R2_BUCKET, Key: releaseKey(version) }),
+    new GetObjectCommand({ Bucket: BUCKET, Key: releaseKey(version) }),
     { expiresIn: BUNDLE_URL_TTL_SECONDS }
   );
 }
@@ -354,7 +379,7 @@ export function faceKey(deviceId, personId, photoId) {
 export async function putFacePhoto(key, bytes) {
   await requireClient().send(
     new PutObjectCommand({
-      Bucket: R2_BUCKET,
+      Bucket: BUCKET,
       Key: key,
       Body: bytes,
       ContentType: FACE_TYPE,
@@ -364,7 +389,7 @@ export async function putFacePhoto(key, bytes) {
 }
 
 export function signFaceDownload(key) {
-  return getSignedUrl(requireClient(), new GetObjectCommand({ Bucket: R2_BUCKET, Key: key }), {
+  return getSignedUrl(requireClient(), new GetObjectCommand({ Bucket: BUCKET, Key: key }), {
     expiresIn: FACE_URL_TTL_SECONDS
   });
 }
