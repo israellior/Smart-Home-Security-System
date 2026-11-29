@@ -91,6 +91,68 @@ resource "aws_iam_role_policy" "api" {
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = "${aws_cloudwatch_log_group.app.arn}:*"
+      },
+      {
+        # Write-only: the server can add a backup but cannot read, list or
+        # delete one, so a compromised server can neither steal the
+        # backups nor destroy them (versioning covers overwrites - see
+        # storage.tf).
+        Sid      = "WriteDbBackups"
+        Effect   = "Allow"
+        Action   = "s3:PutObject"
+        Resource = "${aws_s3_bucket.db_backups.arn}/*"
+      }
+    ]
+  })
+}
+
+# ---------------------------------------------------------------------
+# Object storage: the identity the API signs storage URLs with.
+#
+# A user with a long-lived key, not the instance role, on purpose. A
+# presigned URL is only good while the credentials that signed it are,
+# and the instance role's credentials are temporary: a URL signed late in
+# their life dies early, whatever expiry it was given. The doorbell needs
+# two-hour URLs for face photos and OTA bundles, and only a user's key
+# can promise that (up to seven days).
+#
+# The user can touch this one bucket and nothing else, and has no console
+# password. Its key is created in the console and stored with
+# infra/scripts/put-secret.sh - never here, or the secret would sit in
+# the Terraform state in plain text.
+#
+# No group: groups are for people. This is one workload with one policy.
+# ---------------------------------------------------------------------
+
+resource "aws_iam_user" "storage" {
+  name = "porchlight-storage"
+  path = "/service/"
+}
+
+resource "aws_iam_user_policy" "storage" {
+  name = "porchlight-storage"
+  user = aws_iam_user.storage.name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        # Everything the API does to an object or signs a URL for:
+        # upload, read and size (HeadObject is a GetObject), copy (read
+        # the source, write the target) and delete. A signed URL carries
+        # the signer's permissions, so signing alone needs these too.
+        Sid      = "Objects"
+        Effect   = "Allow"
+        Action   = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]
+        Resource = "${aws_s3_bucket.storage.arn}/*"
+      },
+      {
+        # Not for listing anything. Without it S3 answers 403 instead of
+        # 404 for an object that does not exist, and storage.js reads a
+        # 404 as "not uploaded (yet)" - a repeated confirm would fail.
+        Sid      = "MissingIsNotFound"
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = aws_s3_bucket.storage.arn
       }
     ]
   })

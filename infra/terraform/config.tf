@@ -29,6 +29,12 @@ resource "aws_ssm_parameter" "client_origin" {
   value = local.app_origin
 }
 
+resource "aws_ssm_parameter" "storage_bucket" {
+  name  = "${local.param_prefix}/app/STORAGE_BUCKET"
+  type  = "String"
+  value = aws_s3_bucket.storage.bucket
+}
+
 resource "aws_ssm_parameter" "api_domain" {
   name  = "${local.param_prefix}/proxy/API_DOMAIN"
   type  = "String"
