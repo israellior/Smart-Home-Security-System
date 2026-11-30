@@ -49,18 +49,18 @@ flowchart LR
 
     subgraph AWS["AWS · eu-west-1"]
         API["API<br/>Node.js · Express<br/>REST + WebSocket"]
+        S3[("Amazon S3<br/>clips · faces · OTA")]
     end
 
     DB[("MongoDB Atlas")]
-    R2[("Cloudflare R2<br/>clips")]
     LK["LiveKit Cloud<br/>SFU"]
 
     PI <-- "WebSocket<br/>alerts · commands" --> API
     APP <-- "REST · WebSocket · JWT" --> API
     API --> DB
     API -. "Web Push" .-> APP
-    PI -- "pre-signed upload" --> R2
-    APP -- "signed playback" --> R2
+    PI -- "pre-signed upload" --> S3
+    APP -- "signed playback" --> S3
     PI == "one video stream up" ==> LK
     LK == "a copy to each viewer" ==> APP
 ```
@@ -75,7 +75,7 @@ flowchart LR
 - **Idempotent event ingest.** The device retries until it gets an answer, so the same press can arrive twice, and a ring can arrive *after* the motion event it upgrades. Both transports go through one `ingestEvent` path: a single MongoDB upsert, plus a compare-and-set that only ever raises motion → ring. Duplicates are silent, concurrent upgrades produce exactly one notification, and the event keeps the earliest sensor time regardless of arrival order.
 - **Nothing is lost during a deploy.** The device keeps a bounded offline queue (200 alerts, 24 h, 2 s → 60 s backoff). The server answers *nothing* rather than *no* when it cannot write, because silence means "retry" and a rejection means "drop".
 - **Security by design.** JWT auth with server-side revocation ("sign out everywhere"), bcrypt, per-email and per-IP login rate limits, per-device credentials checked in constant time, role checks on every device route, short-lived tokens for video and clips, and OTA bundles signed so even a compromised server cannot push firmware.
-- **Production infrastructure as code.** ~40 resources in Terraform: 35 on AWS, plus the Cloudflare DNS records. The API runs as a Docker container behind Caddy (automatic TLS). No SSH port is open — shell and deploys go through AWS Systems Manager. Secrets live in SSM Parameter Store, and CI signs in to AWS with **OIDC**, so there are no AWS keys in GitHub.
+- **Production infrastructure as code.** ~50 resources in Terraform: 46 on AWS, plus the Cloudflare DNS records. The API runs as a Docker container behind Caddy (automatic TLS). No SSH port is open — shell and deploys go through AWS Systems Manager. Secrets live in SSM Parameter Store, and CI signs in to AWS with **OIDC**, so there are no AWS keys in GitHub.
 - **Automated releases.** GitHub Actions builds the image, pushes to ECR, releases on the server, and verifies the deployment from the outside.
 
 ## Tech stack
@@ -84,7 +84,7 @@ flowchart LR
 |---|---|
 | Frontend | React, Vite, CSS Modules, Service Worker (PWA), Web Push, MediaPipe (in-browser face scan), LiveKit client |
 | Backend | Node.js, Express, MongoDB / Mongoose (10 models), WebSocket signaling, JWT, bcrypt |
-| Infrastructure | AWS (EC2, ECR, S3, SES, IAM, SSM, CloudWatch), Terraform, Docker, Caddy, Cloudflare (Workers, R2, DNS), LiveKit Cloud |
+| Infrastructure | AWS (EC2, ECR, S3, SES, IAM, SSM, CloudWatch), Terraform, Docker, Caddy, Cloudflare (Workers, DNS), LiveKit Cloud |
 | CI/CD | GitHub Actions with OIDC, Dependabot |
 | Device | C++20, Python, GStreamer, TensorFlow Lite, Buildroot — see the [device repo](https://github.com/israellior/Smart-Home-Security-System-Device) |
 

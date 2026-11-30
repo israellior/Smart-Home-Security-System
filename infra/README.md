@@ -5,7 +5,7 @@ how to operate it afterwards.
 
 ```
  doorbell ─┐                                        ┌─> MongoDB Atlas (eu-west-1)
- browser ──┼─ https/wss ─> api.<domain> ─> Caddy ─> API ─┼─> Cloudflare R2 (clips)
+ browser ──┼─ https/wss ─> api.<domain> ─> Caddy ─> API ─┼─> Amazon S3 (clips, faces, OTA)
            │              (EC2, eu-west-1, Elastic IP)   └─> LiveKit Cloud (tokens only)
            └─ https ────> <domain> (Cloudflare Workers: the React app)
 ```
@@ -60,11 +60,6 @@ Once, in this order. Each step says what it needs from the previous one.
   **AWS / eu-west-1**. Leave the IP access list empty for now.
 - **LiveKit**: a separate project for production, so dev tokens can
   never join prod rooms.
-- **R2**: a separate bucket (`porchlight-clips-prod`), with an
-  *Object Read & Write* token scoped to that bucket only.
-  Give it the CORS policy in porchlight-backend/README.md
-  ("Recordings from the live view") with `https://porchl.stream` as
-  the origin, or recording from the live view cannot upload.
 - **Local tools**: Terraform
   (`winget install Hashicorp.Terraform`), and the
   [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html)
@@ -140,10 +135,13 @@ infra/scripts/put-secret.sh CLAIM_CODE_PEPPER --generate   # once, ever - see be
 infra/scripts/put-secret.sh LIVEKIT_URL
 infra/scripts/put-secret.sh LIVEKIT_API_KEY
 infra/scripts/put-secret.sh LIVEKIT_API_SECRET
-infra/scripts/put-secret.sh R2_ACCOUNT_ID
-infra/scripts/put-secret.sh R2_ACCESS_KEY_ID
-infra/scripts/put-secret.sh R2_SECRET_ACCESS_KEY
-infra/scripts/put-secret.sh R2_BUCKET
+
+# Storage: the key of the porchlight-storage IAM user, which Terraform
+# made. Create it in the console (IAM -> Users -> porchlight-storage ->
+# Security credentials -> Create access key) - never in Terraform, or the
+# secret lands in the state. Paste with Shift+Insert in Git Bash.
+infra/scripts/put-secret.sh STORAGE_ACCESS_KEY_ID
+infra/scripts/put-secret.sh STORAGE_SECRET_ACCESS_KEY
 
 # Web Push: one key pair, made locally, stored as two parameters.
 (cd porchlight-backend && npx web-push generate-vapid-keys)
@@ -151,8 +149,8 @@ infra/scripts/put-secret.sh VAPID_PUBLIC_KEY    # once, ever - see below
 infra/scripts/put-secret.sh VAPID_PRIVATE_KEY
 ```
 
-`PUBLIC_API_URL`, `CLIENT_ORIGIN` and `EMAIL_FROM` come from Terraform
-and follow the domain. A deploy refuses to start while any required value is
+`PUBLIC_API_URL`, `CLIENT_ORIGIN`, `EMAIL_FROM` and `STORAGE_BUCKET` come
+from Terraform and follow the domain and the account. A deploy refuses to start while any required value is
 missing, and the error names each one.
 
 **The VAPID pair is permanent too.** Every browser that turned
@@ -286,8 +284,10 @@ alarm emails at 80% of `monthly_budget_usd` (default $20).
 
 In rough priority order:
 
-1. **No database backups.** Atlas M0 has none. A nightly `mongodump` to S3
-   is the cheap fix; Atlas Flex ($8+/mo) includes snapshots.
+1. **No automatic database backups.** Atlas M0 has none. There is a bucket
+   for them (`porchlight-db-backups-…`: the server may only write to it, and
+   versioning keeps anything it overwrites), and one `mongodump` goes there
+   before the database moves to DocumentDB, whose snapshots then take over.
 2. **OS patching is manual.** Run `sudo dnf upgrade --releasever=latest -y`
    in a session, or set up SSM Patch Manager.
 3. **Downtime per deploy** is a few seconds, longer when Atlas M0 fails TLS

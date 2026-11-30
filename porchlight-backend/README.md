@@ -296,7 +296,11 @@ bytes:
 3. POST /api/clips/<eventId>/confirm      (device)  -> metadata, in the body
 ```
 
-Storage is **Cloudflare R2** over the S3 API. The device never holds bucket
+Storage is an **Amazon S3** bucket (it was Cloudflare R2; any S3-compatible
+store works - see `STORAGE_ENDPOINT` in `.env.example`). URLs are signed with
+a dedicated IAM user's key rather than the server's role, because a presigned
+URL dies with the credentials that signed it and some must last two hours
+(`infra/terraform/iam.tf`). The device never holds bucket
 credentials — what step 1 mints is scoped to one object, PUT only, for fifteen
 minutes. A stolen doorbell can write one clip; it cannot read or delete
 anything.
@@ -414,9 +418,10 @@ clips/<deviceId>/<eventId>.mp4      confirmed, playable
 
 The split exists so "an object nobody confirmed" is answerable **by prefix**,
 which lets a bucket lifecycle rule expire orphans with no cron job and no
-sweeper of ours. Add one rule in R2: **delete objects under `pending/` after 1
-day.** The move costs one server-side copy and one delete per clip — no egress,
-well inside R2's free operation allowance.
+sweeper of ours. The bucket has one rule, in `infra/terraform/storage.tf`:
+**delete objects under `pending/` after 1 day.** The move costs one
+server-side copy and one delete per clip — no egress, about half a cent per
+thousand clips (deletes are free).
 
 Keys are derived from `(deviceId, eventId)`, never stored. Storing them would
 be a second source of truth for where a file lives, and the two would disagree
@@ -444,7 +449,7 @@ is due, so nothing lingers on screen for the hour before the sweep.
   mid-sweep keeps its file. A failed object delete leaves a few megabytes
   nobody can see, and is logged.
 - One index serves it: `{ savedAt, receivedAt }`. Deletes go one key at a
-  time, sixteen in flight; R2's batch DeleteObjects wants a checksum header
+  time, sixteen in flight; S3's batch DeleteObjects requires a checksum header
   the client is configured not to send.
 
 Every event in the API carries `expiresAt` (null when saved), and the list
@@ -506,7 +511,7 @@ dead ones. The frontend asks for one when someone presses play. Clips are
 attached with a single `$in` per page, the same shape the notification dispatch
 uses.
 
-Without R2 configured the clip endpoints return **503** and everything else
+Without storage configured the clip endpoints return **503** and everything else
 runs normally. A doorbell that cannot upload keeps its recording and retries,
 which is what it already does for every other transient failure.
 
@@ -546,8 +551,9 @@ counts towards unread. Recordings are MP4 only, because they play back on every
 member's phone; Firefox cannot record MP4 and is told so.
 
 **The bucket needs a CORS rule for this.** A doorbell's urllib does not care
-about CORS; a browser PUT is refused without it. In the R2 dashboard: bucket →
-Settings → CORS policy:
+about CORS; a browser PUT is refused without it. It is in Terraform
+(`aws_s3_bucket_cors_configuration.storage` in `infra/terraform/storage.tf`),
+and it says:
 
 ```json
 [
@@ -868,7 +874,7 @@ src/
   controllers/               - request handlers, one file per resource
                                (recordingController: live-view recordings)
   routes/                    - route tables, wired to controllers
-  config/storage.js          - R2: presigned upload and playback grants
+  config/storage.js          - S3: presigned upload and playback grants
   services/events/           - ingestEvent: the only way an event gets in
   services/notifications/    - fan-out to push and email, plus the log
   utils/shareCode.js         - person-to-person access codes
