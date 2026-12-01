@@ -121,6 +121,34 @@ resource "aws_iam_role_policy" "api" {
         Effect   = "Allow"
         Action   = "iot:Publish"
         Resource = "${local.iot_arn}:topic/porchlight/*/down/*"
+      },
+      {
+        # A doorbell's certificate, signed from its own request in exchange
+        # for its credential (devicelink/certificates.js). Signing has no
+        # resource to scope to: the certificate does not exist yet.
+        Sid      = "SignDoorbellCertificates"
+        Effect   = "Allow"
+        Action   = "iot:CreateCertificateFromCsr"
+        Resource = "*"
+      },
+      {
+        # Then attaching it, and retiring the one it replaces - or all of
+        # them, for a doorbell deleted or re-minted. Doorbells' things and
+        # certificates only, and the one policy they get: the server cannot
+        # attach any other.
+        Sid    = "ManageDoorbellIdentities"
+        Effect = "Allow"
+        Action = [
+          "iot:DescribeThing", "iot:CreateThing", "iot:DeleteThing",
+          "iot:ListThingPrincipals", "iot:AttachThingPrincipal", "iot:DetachThingPrincipal",
+          "iot:UpdateCertificate", "iot:DeleteCertificate",
+          "iot:ListAttachedPolicies", "iot:AttachPolicy", "iot:DetachPolicy"
+        ]
+        Resource = [
+          "${local.iot_arn}:thing/*",
+          "${local.iot_arn}:cert/*",
+          aws_iot_policy.doorbell.arn
+        ]
       }
     ]
   })

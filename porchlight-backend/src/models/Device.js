@@ -138,6 +138,13 @@ const deviceSchema = new mongoose.Schema(
 
     provisionedAt: { type: Date, default: null },
 
+    // The certificate it connects to IoT Core with, issued in exchange for
+    // the credential (devicelink/certificates.js), and when. One live
+    // certificate per doorbell; the time is what holds issuing to one every
+    // ten minutes.
+    iotCertificateId: { type: String, default: null },
+    iotCertificateIssuedAt: { type: Date, default: null },
+
     // When the hardware last authenticated against us. Deliberately not
     // named lastSeenAt: Membership.lastSeenAt is a *person's* read
     // watermark, and two fields with one name across two collections is

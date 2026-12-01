@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { getHardwareSelf } from '../controllers/hardwareController.js';
 import { getPublisherToken, getListenerToken } from '../controllers/mediaController.js';
+import { issueIotCertificate } from '../controllers/certificateController.js';
 import { requireDevice } from '../middleware/deviceAuth.js';
 
 /**
@@ -17,7 +18,8 @@ import { requireDevice } from '../middleware/deviceAuth.js';
  *
  * There is no enrolment route. Devices are provisioned offline by
  * scripts/mint-device.mjs, which is what lets the app have no
- * unauthenticated endpoints at all.
+ * unauthenticated endpoints at all. The IoT Core certificate below is not
+ * one: it is asked for with the credential, and derived from it.
  */
 export const hardwareRoutes = Router();
 
@@ -31,3 +33,7 @@ hardwareRoutes.get('/:deviceId/self', requireDevice, getHardwareSelf);
 // publisher endpoint that mints a subscriber.
 hardwareRoutes.post('/:deviceId/media-token/publisher', requireDevice, getPublisherToken);
 hardwareRoutes.post('/:deviceId/media-token/listener', requireDevice, getListenerToken);
+
+// The doorbell's certificate for AWS IoT Core, for its own signing request.
+// See devicelink/certificates.js.
+hardwareRoutes.post('/:deviceId/iot-certificate', requireDevice, issueIotCertificate);
