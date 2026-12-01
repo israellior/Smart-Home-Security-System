@@ -20,5 +20,16 @@ output "github_variables" {
     RELEASE_BUCKET  = aws_s3_bucket.releases.bucket
     INSTANCE_ID     = aws_instance.api.id
     API_URL         = "https://${local.api_host}"
+    # The web app (deploy-web.yml). WEB_URL is where the deploy checks the
+    # result: the distribution's own address until porchl.stream points at
+    # it.
+    WEB_BUCKET          = aws_s3_bucket.web.bucket
+    WEB_DISTRIBUTION_ID = aws_cloudfront_distribution.web.id
+    WEB_URL             = "https://${aws_cloudfront_distribution.web.domain_name}"
   }
+}
+
+output "web_cloudfront_domain" {
+  description = "The distribution's own address - for testing the app before porchl.stream points at it."
+  value       = aws_cloudfront_distribution.web.domain_name
 }

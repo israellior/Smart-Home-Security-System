@@ -25,15 +25,31 @@ terraform {
   }
 }
 
+locals {
+  default_tags = {
+    Project     = "porchlight"
+    Environment = "prod"
+    ManagedBy   = "terraform"
+  }
+}
+
 provider "aws" {
   region = var.region
 
   default_tags {
-    tags = {
-      Project     = "porchlight"
-      Environment = "prod"
-      ManagedBy   = "terraform"
-    }
+    tags = local.default_tags
+  }
+}
+
+# CloudFront is global and reads its TLS certificates from us-east-1
+# only, so the web certificate is made there (web.tf). Nothing else uses
+# this provider.
+provider "aws" {
+  alias  = "us_east_1"
+  region = "us-east-1"
+
+  default_tags {
+    tags = local.default_tags
   }
 }
 
