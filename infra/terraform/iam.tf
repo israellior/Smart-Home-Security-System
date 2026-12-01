@@ -127,6 +127,13 @@ resource "aws_iam_role_policy" "api" {
 resource "aws_iam_user" "storage" {
   name = "porchlight-storage"
   path = "/service/"
+
+  # Creating an access key in the console with a description tags this
+  # user with the key's ID and that description. Those tags belong to the
+  # key, not to this code - and a key ID has no place in a public repo.
+  lifecycle {
+    ignore_changes = [tags]
+  }
 }
 
 resource "aws_iam_user_policy" "storage" {
@@ -243,6 +250,31 @@ resource "aws_iam_role_policy" "deploy" {
         Effect   = "Allow"
         Action   = ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations"]
         Resource = "*"
+      },
+      # The web app (.github/workflows/deploy-web.yml). The same role as the
+      # API's: both workflows run in the `production` environment and so
+      # present the same OIDC subject - two roles trusting one subject
+      # would not keep them apart, only look as if they did.
+      {
+        # Upload the new build, and delete what it no longer has.
+        Sid      = "PublishWebApp"
+        Effect   = "Allow"
+        Action   = ["s3:PutObject", "s3:DeleteObject"]
+        Resource = "${aws_s3_bucket.web.arn}/*"
+      },
+      {
+        # `aws s3 sync` lists the bucket to see what changed.
+        Sid      = "ListWebApp"
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = aws_s3_bucket.web.arn
+      },
+      {
+        # Tell CloudFront to fetch the new files, and wait until it has.
+        Sid      = "RefreshWebApp"
+        Effect   = "Allow"
+        Action   = ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"]
+        Resource = aws_cloudfront_distribution.web.arn
       }
     ]
   })
