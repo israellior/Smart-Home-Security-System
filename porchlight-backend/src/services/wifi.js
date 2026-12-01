@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { toDevice, isOnline } from '../devicelink/send.js';
 import * as registry from '../signaling/registry.js';
 
 /**
@@ -32,27 +33,31 @@ function toBrowsers(deviceKey, payload) {
   for (const socket of registry.browserSockets(deviceKey)) send(socket, payload);
 }
 
-/** `{ sent, reason }` - reason is offline or unsupported. */
-function deviceSocketFor(device) {
-  const socket = registry.deviceSocket(String(device._id));
-  if (!socket) return { reason: 'offline' };
-  if (!socket.ctx?.wifi) return { reason: 'unsupported' };
-  return { socket };
+/**
+ * Why the doorbell cannot be asked, or null. Whether it can change networks
+ * at all is what its last hello said (`firmware.wifi`): a bridge from before
+ * this would ignore the request.
+ */
+function refusal(device) {
+  if (!isOnline(device)) return 'offline';
+  if (!device.firmware?.wifi) return 'unsupported';
+  return null;
 }
 
-export function requestScan(device) {
-  const { socket, reason } = deviceSocketFor(device);
-  if (!socket) return { sent: false, reason };
-  return { sent: send(socket, { type: 'wifi-scan' }) };
+/** `{ sent, reason }` - reason is offline, unsupported or error. */
+export async function requestScan(device) {
+  const reason = refusal(device);
+  if (reason) return { sent: false, reason };
+  return toDevice(device, { type: 'wifi-scan' });
 }
 
-export function requestJoin(device, ssid, psk) {
-  const { socket, reason } = deviceSocketFor(device);
-  if (!socket) return { sent: false, reason };
+export async function requestJoin(device, ssid, psk) {
+  const reason = refusal(device);
+  if (reason) return { sent: false, reason };
   const id = randomUUID();
-  const sent = send(socket, { type: 'wifi-join', id, ssid, psk });
-  if (sent) console.log(`Wi-Fi: ${device.deviceId} asked to move to "${ssid}"`);
-  return { sent, id };
+  const result = await toDevice(device, { type: 'wifi-join', id, ssid, psk });
+  if (result.sent) console.log(`Wi-Fi: ${device.deviceId} asked to move to "${ssid}"`);
+  return { ...result, id };
 }
 
 const MAX_NETWORKS = 30;

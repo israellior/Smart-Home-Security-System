@@ -35,6 +35,25 @@ resource "aws_ssm_parameter" "storage_bucket" {
   value = aws_s3_bucket.storage.bucket
 }
 
+# The doorbells' link through IoT Core (iot.tf): where what they say
+# waits, and where commands to them are published. Asked of AWS rather
+# than written out - the endpoint is the account's own.
+data "aws_iot_endpoint" "data" {
+  endpoint_type = "iot:Data-ATS"
+}
+
+resource "aws_ssm_parameter" "device_inbox_url" {
+  name  = "${local.param_prefix}/app/DEVICE_INBOX_URL"
+  type  = "String"
+  value = aws_sqs_queue.device_inbox.url
+}
+
+resource "aws_ssm_parameter" "iot_data_endpoint" {
+  name  = "${local.param_prefix}/app/IOT_DATA_ENDPOINT"
+  type  = "String"
+  value = data.aws_iot_endpoint.data.endpoint_address
+}
+
 resource "aws_ssm_parameter" "api_domain" {
   name  = "${local.param_prefix}/proxy/API_DOMAIN"
   type  = "String"

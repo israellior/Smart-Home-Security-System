@@ -7,7 +7,7 @@ import {
 import { User } from '../models/User.js';
 import { takeFloor, releaseFloor, whoIsTalking } from '../services/media/talkFloor.js';
 import { requestViewer, noteWatchIntent } from '../signaling/index.js';
-import { isDeviceOnline } from '../signaling/registry.js';
+import { isOnline } from '../devicelink/send.js';
 
 /**
  * Live video and two-way talk.
@@ -91,15 +91,18 @@ export async function getViewerToken(req, res) {
   // a token *is* the intent to watch. The cue is one-way and the device
   // may already be in the room, so a failure to deliver it is reported,
   // not thrown.
-  const online = isDeviceOnline(deviceKey);
-  if (online) {
-    requestViewer(deviceKey, req.userId);
-  } else {
-    // Held for thirty seconds and replayed when the doorbell says hello.
-    // This is the entry point that matters for it: the browser's own
-    // socket sends `watch` only when the live view is already open,
-    // whereas asking for a token is what the app does when somebody
-    // presses the button - including from a page whose socket is down.
+  const online = isOnline(device);
+  // Sent whether or not the doorbell is there: one on IoT Core that is
+  // away is held the cue for thirty seconds, and gets it if it is back by
+  // then - see devicelink/send.js.
+  await requestViewer(device, req.userId);
+  if (!online) {
+    // And one still on the WebSocket has it held here instead, for the
+    // same thirty seconds, replayed when it says hello. This is the entry
+    // point that matters for it: the browser's own socket sends `watch`
+    // only when the live view is already open, whereas asking for a token
+    // is what the app does when somebody presses the button - including
+    // from a page whose socket is down.
     //
     // A doorbell whose bridge is mid-backoff is typically back in a second
     // or two, so the usual outcome of this line is a call that starts on
