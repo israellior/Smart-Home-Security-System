@@ -1,0 +1,322 @@
+<mxfile host="app.diagrams.net" agent="Claude Code" version="24.7.17">
+  <diagram id="page-1" name="Today: one WebSocket to the API">
+    <mxGraphModel dx="1600" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1700" pageHeight="1000" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="&lt;span style=&quot;font-size:22px;color:#111827;&quot;&gt;&lt;b&gt;Step 5 · the doorbell's link today: one WebSocket to the API&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#4b5563;&quot;&gt;Everything a doorbell says or is told travels over a socket the API holds in its own memory&lt;/span&gt;" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="40" y="22" width="1100" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="legend" value='&lt;span style="font-size:12px;color:#111827;"&gt;&lt;b&gt;Legend&lt;/b&gt;&lt;/span&gt;' style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#ffffff;strokeColor=#9ca3af;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;" vertex="1" parent="1">
+          <mxGeometry x="1250" y="22" width="410" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-s0" value="" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="legend">
+          <mxGeometry x="14" y="32" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-st0" value='&lt;span style="font-size:11px;color:#1f2937;"&gt;Porchlight code&lt;/span&gt;' style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="legend">
+          <mxGeometry x="44" y="29" width="165.0" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-s1" value="" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="legend">
+          <mxGeometry x="14" y="56" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-st1" value='&lt;span style="font-size:11px;color:#1f2937;"&gt;Managed service&lt;/span&gt;' style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="legend">
+          <mxGeometry x="44" y="53" width="165.0" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-s2" value="" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="legend">
+          <mxGeometry x="14" y="80" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-st2" value='&lt;span style="font-size:11px;color:#1f2937;"&gt;Third-party software&lt;/span&gt;' style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="legend">
+          <mxGeometry x="44" y="77" width="165.0" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-s3" value="" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fde2e1;strokeColor=#c62828;strokeWidth=2.5;" vertex="1" parent="legend">
+          <mxGeometry x="14" y="104" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-st3" value='&lt;span style="font-size:11px;color:#1f2937;"&gt;The problem step 5 removes&lt;/span&gt;' style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="legend">
+          <mxGeometry x="44" y="101" width="165.0" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-et0" value='&lt;span style="font-size:11px;color:#1f2937;"&gt;HTTPS / WSS&lt;/span&gt;' style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="legend">
+          <mxGeometry x="259.0" y="29" width="145.0" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-et1" value='&lt;span style="font-size:11px;color:#1f2937;"&gt;Local pipe, both ways&lt;/span&gt;' style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="legend">
+          <mxGeometry x="259.0" y="53" width="145.0" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-note" value='&lt;span style="font-size:10px;color:#6b7280;"&gt;Arrows point from the side that opens the connection.&lt;/span&gt;' style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="legend">
+          <mxGeometry x="14" y="120" width="382" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="device" value='&lt;span style="font-size:14px;color:#111827;"&gt;&lt;b&gt;Doorbell · porch-2 (Raspberry Pi 4)&lt;/b&gt;&lt;/span&gt;' style="rounded=1;arcSize=2;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#fdf2f5;strokeColor=#a22846;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=12;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="180" width="430" height="620" as="geometry" />
+        </mxCell>
+        <mxCell id="daemon" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;porchlightd · unchanged&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;C++20 · decides what to alert, retry and drop&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;offline alert queue (200 alerts, 24 h)&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="device">
+          <mxGeometry x="20" y="50" width="390" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="bridge" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;server-bridge.py&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;Python · websocket-client&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;connects, says hello, relays JSON lines both ways&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;deliberately stupid: every rule lives in the daemon&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="device">
+          <mxGeometry x="20" y="200" width="390" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="helpers" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Root helpers · faces · unchanged&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;porchlight-update (RAUC) · porchlight-wifi, via /data&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;porchlight-faces.py&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="device">
+          <mxGeometry x="20" y="380" width="390" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="birth" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Birth certificate · /boot/firmware/porchlight.json&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;deviceId · device credential · API URL · setup AP&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;read once by firstboot&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="device">
+          <mxGeometry x="20" y="515" width="390" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="aws" value='&lt;span style="font-size:14px;color:#111827;"&gt;&lt;b&gt;AWS&lt;/b&gt;&lt;/span&gt;' style="points=[];outlineConnect=0;html=1;whiteSpace=wrap;fontSize=12;fontStyle=0;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_aws_cloud_alt;strokeColor=#232F3E;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontColor=#232F3E;dashed=0;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="640" y="180" width="600" height="600" as="geometry" />
+        </mxCell>
+        <mxCell id="region" value='&lt;span style="font-size:11px;color:#4b5563;"&gt;eu-west-1 · Ireland&lt;/span&gt;' style="points=[];outlineConnect=0;html=1;whiteSpace=wrap;fontSize=12;fontStyle=0;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_region;strokeColor=#00A4A6;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontColor=#147EBA;dashed=1;" vertex="1" parent="aws">
+          <mxGeometry x="20" y="40" width="560" height="540" as="geometry" />
+        </mxCell>
+        <mxCell id="ec2" value='&lt;span style="font-size:11px;color:#4b5563;"&gt;EC2 · Docker Compose&lt;/span&gt;' style="points=[];outlineConnect=0;html=1;whiteSpace=wrap;fontSize=12;fontStyle=0;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_ec2_instance_contents;strokeColor=#D86613;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontColor=#D86613;dashed=0;" vertex="1" parent="region">
+          <mxGeometry x="20" y="40" width="520" height="480" as="geometry" />
+        </mxCell>
+        <mxCell id="caddy" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Caddy 2&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;TLS · proxies the WebSocket&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="ec2">
+          <mxGeometry x="20" y="145" width="480" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="apigrp" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Porchlight API · Node.js · Express&lt;/b&gt;&lt;/span&gt;' style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#dae8fc;strokeColor=#6c8ebf;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;" vertex="1" parent="ec2">
+          <mxGeometry x="20" y="220" width="480" height="240" as="geometry" />
+        </mxCell>
+        <mxCell id="signal" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;/signal · WebSocket server (ws)&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;roles: device (the doorbell) and browser&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="apigrp">
+          <mxGeometry x="16" y="40" width="448" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="registry" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Registry · in process memory&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;device sockets · browser sockets · talk floor&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;so only ONE API server can run&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fde2e1;strokeColor=#c62828;strokeWidth=2.5;" vertex="1" parent="apigrp">
+          <mxGeometry x="16" y="102" width="448" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="handlers" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Handlers&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;ingestEvent → MongoDB · link · Wi-Fi · updates · faces&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;presence → browsers&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="apigrp">
+          <mxGeometry x="16" y="170" width="448" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="browser" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Browsers · the app&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;/signal, browser role:&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;presence, live-view requests, new events&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="1320" y="380" width="340" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="frames" value='&lt;span style="font-size:12px;color:#111827;"&gt;&lt;b&gt;What travels on the socket&lt;/b&gt;&lt;/span&gt;' style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#ffffff;strokeColor=#9ca3af;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;" vertex="1" parent="1">
+          <mxGeometry x="640" y="820" width="600" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="fr-up" value='&lt;span style="font-size:11px;color:#1f2937;"&gt;doorbell → API: hello (credential) · event · link (Wi-Fi signal) · wifi-networks · wifi-status · update-status · faces-status · ping&lt;/span&gt;' style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="frames">
+          <mxGeometry x="16" y="30" width="570" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="fr-down" value='&lt;span style="font-size:11px;color:#1f2937;"&gt;API → doorbell: hello-ok / hello-error · event-ack · viewer-requested · update · wifi-scan · wifi-join · faces-sync · replaced · pong&lt;/span&gt;' style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="frames">
+          <mxGeometry x="16" y="68" width="570" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="fr-not" value='&lt;span style="font-size:10px;color:#6b7280;"&gt;Not part of step 5: HTTPS /api (clip upload grants, media tokens) and LiveKit video.&lt;/span&gt;' style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="frames">
+          <mxGeometry x="16" y="108" width="570" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-e0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;" edge="1" parent="legend">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="211.0" y="39" as="sourcePoint" />
+            <mxPoint x="251.0" y="39" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="lg-e1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;startArrow=block;startFill=1;startSize=7;" edge="1" parent="legend">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="211.0" y="63" as="sourcePoint" />
+            <mxPoint x="251.0" y="63" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e-pipe" value='&lt;span style="font-size:10px;color:#374151;"&gt;JSON lines&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:10px;color:#374151;"&gt;stdin / stdout&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;startArrow=block;startFill=1;startSize=7;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="daemon" target="bridge">
+          <mxGeometry x="0.0000" relative="1" as="geometry">
+            <mxPoint x="80.0" y="0.0" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e-helpers" value='&lt;span style="font-size:10px;color:#374151;"&gt;updates · Wi-Fi · faces&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="bridge" target="helpers">
+          <mxGeometry x="0.0000" relative="1" as="geometry">
+            <mxPoint x="95.0" y="0.0" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e-wss" value='&lt;span style="font-size:10px;color:#374151;"&gt;WSS /signal&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:10px;color:#374151;"&gt;hello + credential&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=1.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;" edge="1" parent="1" source="bridge" target="caddy">
+          <mxGeometry x="-0.1600" relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e-proxy" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="caddy" target="apigrp">
+          <mxGeometry relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e-browser" value='&lt;span style="font-size:10px;color:#374151;"&gt;WSS /signal&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:10px;color:#374151;"&gt;browser role&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=1.0000;entryY=0.5000;entryDx=0;entryDy=0;" edge="1" parent="1" source="browser" target="caddy">
+          <mxGeometry x="-0.4429" relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="page-2" name="After: AWS IoT Core">
+    <mxGraphModel dx="1600" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1700" pageHeight="1040" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="&lt;span style=&quot;font-size:22px;color:#111827;&quot;&gt;&lt;b&gt;Step 5 · after: the doorbell talks to AWS IoT Core&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#4b5563;&quot;&gt;The API no longer holds a doorbell's connection: IoT Core and an SQS queue stand between them&lt;/span&gt;" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="40" y="22" width="1100" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="device" value='&lt;span style="font-size:14px;color:#111827;"&gt;&lt;b&gt;Doorbell · porch-2 (Raspberry Pi 4)&lt;/b&gt;&lt;/span&gt;' style="rounded=1;arcSize=2;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#fdf2f5;strokeColor=#a22846;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=12;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="180" width="430" height="620" as="geometry" />
+        </mxCell>
+        <mxCell id="daemon" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;porchlightd · unchanged&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;C++20 · decides what to alert, retry and drop&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;offline alert queue (200 alerts, 24 h)&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="device">
+          <mxGeometry x="20" y="50" width="390" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="bridge" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;server-bridge.py · changed&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;Python · paho-mqtt · X.509 certificate + key&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;the same JSON lines to the daemon; MQTT to IoT Core&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;still deliberately stupid&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#dae8fc;strokeColor=#ef6c00;strokeWidth=2.5;" vertex="1" parent="device">
+          <mxGeometry x="20" y="195" width="390" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="helpers" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Root helpers · faces · unchanged&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;porchlight-update (RAUC) · porchlight-wifi, via /data&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;porchlight-faces.py&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="device">
+          <mxGeometry x="20" y="375" width="390" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="birth" value="&lt;span style=&quot;font-size:13px;color:#111827;&quot;&gt;&lt;b&gt;Birth certificate · changed&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#4b5563;&quot;&gt;+ IoT endpoint · the doorbell's certificate and private key&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#4b5563;&quot;&gt;deviceId · credential (HTTPS /api) · setup AP, as before&lt;/span&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#dae8fc;strokeColor=#ef6c00;strokeWidth=2.5;" vertex="1" parent="device">
+          <mxGeometry x="20" y="510" width="390" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="aws" value='&lt;span style="font-size:14px;color:#111827;"&gt;&lt;b&gt;AWS&lt;/b&gt;&lt;/span&gt;' style="points=[];outlineConnect=0;html=1;whiteSpace=wrap;fontSize=12;fontStyle=0;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_aws_cloud_alt;strokeColor=#232F3E;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontColor=#232F3E;dashed=0;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="640" y="180" width="1020" height="720" as="geometry" />
+        </mxCell>
+        <mxCell id="region" value='&lt;span style="font-size:11px;color:#4b5563;"&gt;eu-west-1 · Ireland&lt;/span&gt;' style="points=[];outlineConnect=0;html=1;whiteSpace=wrap;fontSize=12;fontStyle=0;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_region;strokeColor=#00A4A6;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontColor=#147EBA;dashed=1;" vertex="1" parent="aws">
+          <mxGeometry x="20" y="40" width="980" height="660" as="geometry" />
+        </mxCell>
+        <mxCell id="iot" value='&lt;span style="font-size:14px;color:#111827;"&gt;&lt;b&gt;AWS IoT Core · new&lt;/b&gt;&lt;/span&gt;' style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#f1f8e9;strokeColor=#2e7d32;strokeWidth=2.5;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;" vertex="1" parent="region">
+          <mxGeometry x="20" y="40" width="440" height="340" as="geometry" />
+        </mxCell>
+        <mxCell id="thing" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Thing porch-2 · certificate · IoT policy&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;the doorbell may use porchlight/porch-2/… and nothing else&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#2e7d32;strokeWidth=2.5;" vertex="1" parent="iot">
+          <mxGeometry x="20" y="45" width="400" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="topics" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Topics · MQTT, QoS 1 (at least once)&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;up: porchlight/porch-2/events · …/status&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;down: porchlight/porch-2/commands&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;presence: $aws/events/presence/…/porch-2&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#2e7d32;strokeWidth=2.5;" vertex="1" parent="iot">
+          <mxGeometry x="20" y="125" width="400" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="rule" value="&lt;span style=&quot;font-size:13px;color:#111827;&quot;&gt;&lt;b&gt;Topic rule&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#4b5563;&quot;&gt;everything a doorbell publishes,&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#4b5563;&quot;&gt;and IoT Core's presence events → SQS&lt;/span&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#2e7d32;strokeWidth=2.5;" vertex="1" parent="iot">
+          <mxGeometry x="20" y="230" width="400" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="dlq" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;SQS · dead letters · new&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;messages that failed 5 times&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#2e7d32;strokeWidth=2.5;" vertex="1" parent="region">
+          <mxGeometry x="20" y="420" width="200" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="inbox" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;SQS · device inbox · new&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;waits while the API is down&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#2e7d32;strokeWidth=2.5;" vertex="1" parent="region">
+          <mxGeometry x="260" y="420" width="200" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="iam" value="&lt;span style=&quot;font-size:13px;color:#111827;&quot;&gt;&lt;b&gt;IAM · new permissions&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#4b5563;&quot;&gt;the rule's role: SendMessage to the inbox&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#4b5563;&quot;&gt;the API's role: Receive/DeleteMessage on the inbox,&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px;color:#4b5563;&quot;&gt;iot:Publish to porchlight/*/commands&lt;/span&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#ffffff;strokeColor=#9ca3af;" vertex="1" parent="region">
+          <mxGeometry x="20" y="520" width="440" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="ec2" value='&lt;span style="font-size:11px;color:#4b5563;"&gt;EC2 · Docker Compose&lt;/span&gt;' style="points=[];outlineConnect=0;html=1;whiteSpace=wrap;fontSize=12;fontStyle=0;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_ec2_instance_contents;strokeColor=#D86613;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontColor=#D86613;dashed=0;" vertex="1" parent="region">
+          <mxGeometry x="500" y="40" width="460" height="600" as="geometry" />
+        </mxCell>
+        <mxCell id="apigrp" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Porchlight API · Node.js · changed&lt;/b&gt;&lt;/span&gt;' style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#dae8fc;strokeColor=#ef6c00;strokeWidth=2.5;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;" vertex="1" parent="ec2">
+          <mxGeometry x="20" y="40" width="420" height="540" as="geometry" />
+        </mxCell>
+        <mxCell id="publisher" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Command publisher · new&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;IoT Data API: Publish to porchlight/&amp;lt;id&amp;gt;/commands&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#dae8fc;strokeColor=#2e7d32;strokeWidth=2.5;" vertex="1" parent="apigrp">
+          <mxGeometry x="16" y="97" width="388" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="handlers" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Handlers · unchanged&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;ingestEvent → MongoDB&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;idempotent, so a duplicate delivery is harmless&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;link · Wi-Fi · updates · faces&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;presence → saved on the Device, pushed to browsers&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="apigrp">
+          <mxGeometry x="16" y="190" width="388" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="consumer" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;SQS consumer · new&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;long-polls the inbox · deletes a message once handled&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#dae8fc;strokeColor=#2e7d32;strokeWidth=2.5;" vertex="1" parent="apigrp">
+          <mxGeometry x="16" y="345" width="388" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="signal" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;/signal · browsers only · changed&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;via Caddy, as before&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;the registry keeps browser sockets only&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#dae8fc;strokeColor=#ef6c00;strokeWidth=2.5;" vertex="1" parent="apigrp">
+          <mxGeometry x="16" y="440" width="388" height="74" as="geometry" />
+        </mxCell>
+        <mxCell id="browser" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Browsers · the app&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;unchanged&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="1300" y="940" width="300" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="legend" value='&lt;span style="font-size:12px;color:#111827;"&gt;&lt;b&gt;Legend&lt;/b&gt;&lt;/span&gt;' style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#ffffff;strokeColor=#9ca3af;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;" vertex="1" parent="1">
+          <mxGeometry x="40" y="840" width="560" height="170" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-s0" value="" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#dae8fc;strokeColor=#2e7d32;strokeWidth=2.5;" vertex="1" parent="legend">
+          <mxGeometry x="14" y="32" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-st0" value='&lt;span style="font-size:11px;color:#1f2937;"&gt;New in step 5&lt;/span&gt;' style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="legend">
+          <mxGeometry x="44" y="29" width="240.0" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-s1" value="" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#dae8fc;strokeColor=#ef6c00;strokeWidth=2.5;" vertex="1" parent="legend">
+          <mxGeometry x="14" y="56" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-st1" value='&lt;span style="font-size:11px;color:#1f2937;"&gt;Changed&lt;/span&gt;' style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="legend">
+          <mxGeometry x="44" y="53" width="240.0" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-s2" value="" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="legend">
+          <mxGeometry x="14" y="80" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-st2" value='&lt;span style="font-size:11px;color:#1f2937;"&gt;Unchanged Porchlight code&lt;/span&gt;' style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="legend">
+          <mxGeometry x="44" y="77" width="240.0" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-s3" value="" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#2e7d32;strokeWidth=2.5;" vertex="1" parent="legend">
+          <mxGeometry x="14" y="104" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-st3" value='&lt;span style="font-size:11px;color:#1f2937;"&gt;New managed service&lt;/span&gt;' style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="legend">
+          <mxGeometry x="44" y="101" width="240.0" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-et0" value='&lt;span style="font-size:11px;color:#1f2937;"&gt;MQTT over TLS&lt;/span&gt;' style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="legend">
+          <mxGeometry x="334.0" y="29" width="220.0" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-et1" value='&lt;span style="font-size:11px;color:#1f2937;"&gt;SQS&lt;/span&gt;' style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="legend">
+          <mxGeometry x="334.0" y="53" width="220.0" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-et2" value='&lt;span style="font-size:11px;color:#1f2937;"&gt;HTTPS / WSS / AWS API&lt;/span&gt;' style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="legend">
+          <mxGeometry x="334.0" y="77" width="220.0" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-et3" value='&lt;span style="font-size:11px;color:#1f2937;"&gt;Local pipe&lt;/span&gt;' style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="legend">
+          <mxGeometry x="334.0" y="101" width="220.0" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg-note" value='&lt;span style="font-size:10px;color:#6b7280;"&gt;Arrows point from the side that opens the connection.&lt;/span&gt;' style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="legend">
+          <mxGeometry x="14" y="140" width="532" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="e-pipe" value='&lt;span style="font-size:10px;color:#374151;"&gt;JSON lines&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:10px;color:#374151;"&gt;stdin / stdout&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;startArrow=block;startFill=1;startSize=7;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="daemon" target="bridge">
+          <mxGeometry x="0.0000" relative="1" as="geometry">
+            <mxPoint x="80.0" y="0.0" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e-helpers" value='&lt;span style="font-size:10px;color:#374151;"&gt;updates · Wi-Fi · faces&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="bridge" target="helpers">
+          <mxGeometry x="0.0000" relative="1" as="geometry">
+            <mxPoint x="95.0" y="0.0" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="lg-e0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#2e7d32;strokeWidth=2.5;" edge="1" parent="legend">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="286.0" y="39" as="sourcePoint" />
+            <mxPoint x="326.0" y="39" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="lg-e1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#7b1fa2;strokeWidth=2;" edge="1" parent="legend">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="286.0" y="63" as="sourcePoint" />
+            <mxPoint x="326.0" y="63" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="lg-e2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;" edge="1" parent="legend">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="286.0" y="87" as="sourcePoint" />
+            <mxPoint x="326.0" y="87" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="lg-e3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;startArrow=block;startFill=1;startSize=7;" edge="1" parent="legend">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="286.0" y="111" as="sourcePoint" />
+            <mxPoint x="326.0" y="111" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e-mqtt" value='&lt;span style="font-size:10px;color:#374151;"&gt;MQTT over TLS · 8883&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:10px;color:#374151;"&gt;X.509, both ways&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#2e7d32;strokeWidth=2.5;exitX=1.0000;exitY=0.5200;exitDx=0;exitDy=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;" edge="1" parent="1" source="bridge" target="topics">
+          <mxGeometry x="0.0000" relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e-rule" value='&lt;span style="font-size:10px;color:#374151;"&gt;SendMessage&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#7b1fa2;strokeWidth=2;exitX=0.8000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="rule" target="inbox">
+          <mxGeometry x="0.0000" relative="1" as="geometry">
+            <mxPoint x="52.0" y="0.0" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e-dlq" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#7b1fa2;strokeWidth=2;exitX=0.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=1.0000;entryY=0.5000;entryDx=0;entryDy=0;" edge="1" parent="1" source="inbox" target="dlq">
+          <mxGeometry relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e-consume" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#7b1fa2;strokeWidth=2;exitX=0.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=1.0000;entryY=0.5000;entryDx=0;entryDy=0;" edge="1" parent="1" source="consumer" target="inbox">
+          <mxGeometry relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e-publish" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=1.0000;entryY=0.5000;entryDx=0;entryDy=0;" edge="1" parent="1" source="publisher" target="topics">
+          <mxGeometry relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e-inner1" value='&lt;span style="font-size:10px;color:#374151;"&gt;same handlers&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.5000;exitY=0.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=1.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="consumer" target="handlers">
+          <mxGeometry x="-0.0286" relative="1" as="geometry">
+            <mxPoint x="72.0" y="0.0" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e-inner2" value='&lt;span style="font-size:10px;color:#374151;"&gt;acks and commands&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.5000;exitY=0.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=1.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="handlers" target="publisher">
+          <mxGeometry x="-0.0303" relative="1" as="geometry">
+            <mxPoint x="86.0" y="0.0" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e-browser" value='&lt;span style="font-size:10px;color:#374151;"&gt;WSS /signal&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.5000;exitY=0.0000;exitDx=0;exitDy=0;entryX=0.6546;entryY=1.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="browser" target="signal">
+          <mxGeometry x="-0.6825" relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
