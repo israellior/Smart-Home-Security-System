@@ -105,8 +105,9 @@ locals {
   ])
 }
 
-# The headers every response carries - what public/_headers did on
-# Cloudflare. override = true: these win over anything the bucket sends.
+# The headers every response carries - what a _headers file in public/
+# did on Cloudflare Workers. override = true: these win over anything
+# the bucket sends.
 resource "aws_cloudfront_response_headers_policy" "web" {
   name    = "porchlight-web"
   comment = "Security headers for the web app"
@@ -198,6 +199,20 @@ resource "aws_cloudfront_distribution" "web" {
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
   }
+}
+
+# The app's domain -> CloudFront. A CNAME at the zone apex, which DNS does
+# not otherwise allow: Cloudflare answers it with CloudFront's addresses
+# ("CNAME flattening"), DNS-only, so it never proxies the app. It was a
+# record the Workers custom domain owned; that domain was detached in the
+# Cloudflare dashboard just before this was applied.
+resource "cloudflare_dns_record" "web" {
+  zone_id = var.cloudflare_zone_id
+  name    = var.domain
+  type    = "CNAME"
+  content = aws_cloudfront_distribution.web.domain_name
+  ttl     = 300
+  proxied = false
 }
 
 # Only this distribution may read the bucket, and only to GET objects.

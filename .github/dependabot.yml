@@ -10,7 +10,7 @@
 version: 2
 
 updates:
-  # The frontend (Vite + React), built by Cloudflare Workers Builds.
+  # The frontend (Vite + React), deployed by .github/workflows/deploy-web.yml.
   - package-ecosystem: npm
     directory: /
     target-branch: development

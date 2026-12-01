@@ -58,8 +58,7 @@ resource "aws_ssm_parameter" "log_group" {
 #
 # DNS-only (grey cloud), not proxied through Cloudflare. Caddy terminates
 # TLS itself with a Let's Encrypt certificate, and the doorbells' sockets
-# go straight to it. The frontend's records are made by Cloudflare Pages
-# when its custom domain is attached - see infra/README.md.
+# go straight to it. The web app's own record is in web.tf.
 # ---------------------------------------------------------------------
 
 resource "cloudflare_dns_record" "api" {

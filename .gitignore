@@ -12,9 +12,6 @@ Thumbs.db
 *.log
 npm-debug.log*
 
-# Wrangler's local state (Cloudflare Workers CLI)
-.wrangler/
-
 # A personal working log of the move to AWS: account details and security
 # notes that do not belong in a public repository.
 docs/aws-migration-plan.md
