@@ -1,0 +1,128 @@
+# Builds the web app and publishes it to S3, behind CloudFront.
+#
+# Runs on pushes to main that touch the frontend, and on demand. The API
+# has its own workflow, deploy-api.yml. Until porchl.stream points at
+# CloudFront, Cloudflare Workers Builds also deploys the same push to the
+# old host; WEB_URL is where this one checks its work.
+#
+# No AWS keys here either: the job proves who it is with an OIDC token,
+# and AWS accepts it only from this repo's `production` environment
+# (infra/terraform/iam.tf). Everything under `vars.` is a plain variable -
+# see the github_variables Terraform output.
+name: Deploy web
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - public/**
+      - index.html
+      - package.json
+      - package-lock.json
+      - vite.config.js
+      - scripts/**
+      - .github/workflows/deploy-web.yml
+  workflow_dispatch:
+
+# One publish at a time, and never cancel one halfway: a cancelled run can
+# leave the bucket with half a build.
+concurrency:
+  group: deploy-web-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04-arm
+    environment: production
+    permissions:
+      contents: read
+      id-token: write # the OIDC token AWS trades for credentials
+
+    steps:
+      # Pinned to commits, not tags, for the same reason as deploy-api.yml:
+      # a tag can be moved to different code, and this job can write to
+      # production.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Build
+        env:
+          # Read by Vite at build time and baked into the bundle - the
+          # browser never sees a variable.
+          VITE_API_URL: ${{ vars.API_URL }}/api
+        run: |
+          npm ci
+          npm run build
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Publish to S3
+        env:
+          BUCKET: ${{ vars.WEB_BUCKET }}
+        run: |
+          # 1. Hashed files: the name changes with the content, so a year of
+          #    caching is safe. Never deleted here - a tab still open on the
+          #    previous index.html may yet ask for the previous ones. They
+          #    are small, and a deploy adds about a megabyte.
+          aws s3 sync dist/assets "s3://$BUCKET/assets" \
+            --cache-control "public, max-age=31536000, immutable"
+
+          # 2. Everything with a fixed name - index.html, sw.js, the icons,
+          #    the face model - is revalidated on every visit, so a deploy is
+          #    seen at once (a 304 costs next to nothing). --delete removes
+          #    what this build no longer has, outside assets/. _headers is
+          #    Cloudflare's; here the headers come from CloudFront (web.tf).
+          aws s3 sync dist "s3://$BUCKET" --delete \
+            --exclude "assets/*" --exclude "_headers" \
+            --exclude "*.wasm" --exclude "*.webmanifest" \
+            --cache-control "no-cache"
+
+          # 3. Types the CLI does not guess reliably. WebAssembly served as
+          #    anything but application/wasm is refused by the browser - and
+          #    the face scan with it.
+          aws s3 sync dist "s3://$BUCKET" --exclude "*" --include "*.wasm" \
+            --content-type "application/wasm" --cache-control "no-cache"
+          aws s3 sync dist "s3://$BUCKET" --exclude "*" --include "*.webmanifest" \
+            --content-type "application/manifest+json" --cache-control "no-cache"
+
+      - name: Refresh CloudFront
+        env:
+          DISTRIBUTION_ID: ${{ vars.WEB_DISTRIBUTION_ID }}
+        run: |
+          # "/*" counts as one path; the first 1,000 paths each month are free.
+          ID=$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" \
+            --paths "/*" --query Invalidation.Id --output text)
+          echo "invalidation $ID"
+          aws cloudfront wait invalidation-completed --distribution-id "$DISTRIBUTION_ID" --id "$ID"
+
+      - name: Check it from the outside
+        env:
+          WEB_URL: ${{ vars.WEB_URL }}
+        run: |
+          # What a browser would get: the page, an app route through the SPA
+          # function, the face model's WebAssembly, and the security headers.
+          check() { # <path> <content type it must start with>
+            local headers
+            headers=$(curl -fsS -D - -o /dev/null --retry 3 --retry-all-errors "$WEB_URL$1")
+            if ! grep -qi "^content-type: $2" <<< "$headers"; then
+              echo "$1: expected $2"; echo "$headers"; exit 1
+            fi
+            echo "$1: ok"
+          }
+          check / text/html
+          check /devices/any/activity text/html
+          check /mediapipe/wasm/vision_wasm_internal.wasm application/wasm
+          curl -fsS -D - -o /dev/null "$WEB_URL/" | grep -qi "^content-security-policy: default-src 'self'" \
+            || { echo "/: no content security policy"; exit 1; }
+          echo "CSP: ok"
