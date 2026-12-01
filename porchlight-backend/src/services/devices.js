@@ -10,6 +10,7 @@ import {
   faceKey
 } from '../config/storage.js';
 import { disconnectHardware } from '../signaling/index.js';
+import { retireAll } from '../devicelink/certificates.js';
 
 /**
  * Deletes a doorbell and everything that belongs to it, for everyone:
@@ -74,4 +75,17 @@ export async function purgeDevice(device) {
   // is wrong. Which is also why deleting deserves a confirmation that
   // says what it does to the unit on the wall.
   await disconnectHardware(device, 'This doorbell was deleted');
+
+  // And its identity at IoT Core, after it has been told: the certificate
+  // it connected with stops working and its thing goes. A doorbell that
+  // missed `removed` finds out at its next connect - refused, it asks for a
+  // new certificate, and its credential is refused too. Best-effort, like
+  // the bucket: AWS being unreachable must not stop the delete.
+  if (device.deviceId) {
+    try {
+      await retireAll(device.deviceId, { deleteThing: true });
+    } catch (err) {
+      console.error(`Could not retire ${device.deviceId}'s IoT certificate:`, err.message);
+    }
+  }
 }

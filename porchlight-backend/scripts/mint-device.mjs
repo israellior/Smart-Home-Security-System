@@ -81,6 +81,7 @@ import {
   normalizeDeviceId
 } from '../src/utils/deviceCredential.js';
 import { claimCodeConfigured, generateClaimCode, hashClaimCode } from '../src/utils/claimCode.js';
+import { retireAll } from '../src/devicelink/certificates.js';
 import { generateSetupAp } from '../src/utils/setupAp.js';
 
 function arg(flag) {
@@ -267,6 +268,20 @@ async function mintOne({ id, recordId, wantName, wantLocation }) {
       await saveWithRetry(device);
     } catch (err) {
       throw failSave(err, id);
+    }
+  }
+
+  // A re-mint is a revocation: the old credential stopped working with the
+  // save above, and the IoT Core certificate it was exchanged for goes with
+  // it. The thing stays - the re-flashed doorbell asks for a new certificate
+  // with its new credential, and is attached to the same one.
+  if (replacing) {
+    try {
+      const retired = await retireAll(id);
+      if (retired) log(`Retired ${retired} IoT Core certificate(s) of the old credential.`);
+    } catch (err) {
+      console.error(`WARNING: the old IoT Core certificate could not be retired (${err.message}).`);
+      console.error('  It still connects. Delete it in the IoT console under Security > Certificates.');
     }
   }
 

@@ -54,6 +54,14 @@ resource "aws_ssm_parameter" "iot_data_endpoint" {
   value = data.aws_iot_endpoint.data.endpoint_address
 }
 
+# The policy every doorbell's certificate is attached to when the API
+# issues it - by name from the resource, so the two cannot drift apart.
+resource "aws_ssm_parameter" "iot_device_policy" {
+  name  = "${local.param_prefix}/app/IOT_DEVICE_POLICY"
+  type  = "String"
+  value = aws_iot_policy.doorbell.name
+}
+
 resource "aws_ssm_parameter" "api_domain" {
   name  = "${local.param_prefix}/proxy/API_DOMAIN"
   type  = "String"
