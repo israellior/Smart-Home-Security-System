@@ -4,9 +4,9 @@
  * page when it's tapped. No caching, no offline mode - every screen in
  * this app is live data, and a cached one would be a stale lie.
  *
- * Served from the root so its scope is the whole app, and never cached
- * by the CDN (public/_headers), so a new version is picked up on the
- * next visit.
+ * Served from the root so its scope is the whole app, and uploaded with
+ * Cache-Control: no-cache (.github/workflows/deploy-web.yml), so a new
+ * version is picked up on the next visit.
  */
 
 self.addEventListener('install', () => self.skipWaiting());

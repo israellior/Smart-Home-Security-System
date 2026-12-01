@@ -1,9 +1,8 @@
 # Builds the web app and publishes it to S3, behind CloudFront.
 #
 # Runs on pushes to main that touch the frontend, and on demand. The API
-# has its own workflow, deploy-api.yml. Until porchl.stream points at
-# CloudFront, Cloudflare Workers Builds also deploys the same push to the
-# old host; WEB_URL is where this one checks its work.
+# has its own workflow, deploy-api.yml. WEB_URL is where it checks its
+# work: the real domain, so the check covers DNS and the certificate too.
 #
 # No AWS keys here either: the job proves who it is with an OIDC token,
 # and AWS accepts it only from this repo's `production` environment
@@ -81,10 +80,10 @@ jobs:
           # 2. Everything with a fixed name - index.html, sw.js, the icons,
           #    the face model - is revalidated on every visit, so a deploy is
           #    seen at once (a 304 costs next to nothing). --delete removes
-          #    what this build no longer has, outside assets/. _headers is
-          #    Cloudflare's; here the headers come from CloudFront (web.tf).
+          #    what this build no longer has, outside assets/. The response
+          #    headers come from CloudFront, not from files (web.tf).
           aws s3 sync dist "s3://$BUCKET" --delete \
-            --exclude "assets/*" --exclude "_headers" \
+            --exclude "assets/*" \
             --exclude "*.wasm" --exclude "*.webmanifest" \
             --cache-control "no-cache"
 

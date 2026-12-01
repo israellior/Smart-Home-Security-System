@@ -45,7 +45,7 @@ Someone rings the doorbell → every phone on that doorbell gets a notification,
 ```mermaid
 flowchart LR
     PI["🔔 Doorbell<br/>Raspberry Pi 4<br/>C++ daemon + Python"]
-    APP["📱 React PWA<br/>Cloudflare Workers"]
+    APP["📱 React PWA<br/>served by CloudFront"]
 
     subgraph AWS["AWS · eu-west-1"]
         API["API<br/>Node.js · Express<br/>REST + WebSocket"]
@@ -75,8 +75,8 @@ flowchart LR
 - **Idempotent event ingest.** The device retries until it gets an answer, so the same press can arrive twice, and a ring can arrive *after* the motion event it upgrades. Both transports go through one `ingestEvent` path: a single MongoDB upsert, plus a compare-and-set that only ever raises motion → ring. Duplicates are silent, concurrent upgrades produce exactly one notification, and the event keeps the earliest sensor time regardless of arrival order.
 - **Nothing is lost during a deploy.** The device keeps a bounded offline queue (200 alerts, 24 h, 2 s → 60 s backoff). The server answers *nothing* rather than *no* when it cannot write, because silence means "retry" and a rejection means "drop".
 - **Security by design.** JWT auth with server-side revocation ("sign out everywhere"), bcrypt, per-email and per-IP login rate limits, per-device credentials checked in constant time, role checks on every device route, short-lived tokens for video and clips, and OTA bundles signed so even a compromised server cannot push firmware.
-- **Production infrastructure as code.** ~50 resources in Terraform: 46 on AWS, plus the Cloudflare DNS records. The API runs as a Docker container behind Caddy (automatic TLS). No SSH port is open — shell and deploys go through AWS Systems Manager. Secrets live in SSM Parameter Store, and CI signs in to AWS with **OIDC**, so there are no AWS keys in GitHub.
-- **Automated releases.** GitHub Actions builds the image, pushes to ECR, releases on the server, and verifies the deployment from the outside.
+- **Production infrastructure as code.** ~60 resources in Terraform: 55 on AWS, plus the Cloudflare DNS records. The API runs as a Docker container behind Caddy (automatic TLS). No SSH port is open — shell and deploys go through AWS Systems Manager. Secrets live in SSM Parameter Store, and CI signs in to AWS with **OIDC**, so there are no AWS keys in GitHub.
+- **Automated releases.** GitHub Actions builds the API image, pushes to ECR, releases on the server, and verifies the deployment from the outside; a second workflow builds the web app, publishes it to S3 behind CloudFront, and checks it the same way.
 
 ## Tech stack
 
@@ -84,7 +84,7 @@ flowchart LR
 |---|---|
 | Frontend | React, Vite, CSS Modules, Service Worker (PWA), Web Push, MediaPipe (in-browser face scan), LiveKit client |
 | Backend | Node.js, Express, MongoDB / Mongoose (10 models), WebSocket signaling, JWT, bcrypt |
-| Infrastructure | AWS (EC2, ECR, S3, SES, IAM, SSM, CloudWatch), Terraform, Docker, Caddy, Cloudflare (Workers, DNS), LiveKit Cloud |
+| Infrastructure | AWS (EC2, ECR, S3, CloudFront, ACM, SES, IAM, SSM, CloudWatch), Terraform, Docker, Caddy, Cloudflare (DNS), LiveKit Cloud |
 | CI/CD | GitHub Actions with OIDC, Dependabot |
 | Device | C++20, Python, GStreamer, TensorFlow Lite, Buildroot — see the [device repo](https://github.com/israellior/Smart-Home-Security-System-Device) |
 
@@ -95,7 +95,7 @@ flowchart LR
 | [`src/`](src) | React app — live view, activity, sharing, faces, push, Wi-Fi and software settings |
 | [`porchlight-backend/`](porchlight-backend) | REST API and WebSocket signaling — [full API reference](porchlight-backend/README.md) |
 | [`infra/`](infra) | Terraform, server config and the production runbook — [infra README](infra/README.md) |
-| [`.github/workflows/`](.github/workflows) | Build, release and verify pipeline |
+| [`.github/workflows/`](.github/workflows) | Build, release and verify pipelines: the API, and the web app |
 
 ## Running locally
 

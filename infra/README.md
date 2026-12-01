@@ -7,7 +7,7 @@ how to operate it afterwards.
  doorbell ─┐                                        ┌─> MongoDB Atlas (eu-west-1)
  browser ──┼─ https/wss ─> api.<domain> ─> Caddy ─> API ─┼─> Amazon S3 (clips, faces, OTA)
            │              (EC2, eu-west-1, Elastic IP)   └─> LiveKit Cloud (tokens only)
-           └─ https ────> <domain> (Cloudflare Workers: the React app)
+           └─ https ────> <domain> (CloudFront + S3: the React app)
 ```
 
 - **API**: one Docker container on one EC2 `t4g.small`, behind Caddy, which
@@ -171,31 +171,21 @@ sticker. The script refuses to overwrite it without `--force`.
 - **Environment variables**: one per key in `terraform output
   github_variables`.
 
-### 8. Cloudflare Workers (the frontend)
+### 8. The web app (CloudFront)
 
-The React app is served as static assets from a Cloudflare Worker,
-configured by `wrangler.jsonc` at the repo root. (Cloudflare Pages still
-works but is now its "legacy" workflow.)
+The React build is served from a private S3 bucket behind CloudFront, all
+of it in Terraform (`terraform/web.tf`): the bucket and its policy, an ACM
+certificate in **us-east-1** (the only region CloudFront takes
+certificates from) with its validation record, a CloudFront Function that
+gives app routes like `/devices/x` the `index.html`, the security headers,
+and the `<domain>` record itself - a CNAME at the apex, which Cloudflare
+flattens.
 
-*Workers & Pages → Create application → **Connect GitHub*** → this repo
-(grant access to this repository only):
-
-| Setting | Value |
-|---|---|
-| Project name | `porchlight` (must match `name` in `wrangler.jsonc`) |
-| Build command | `npm run build` |
-| Deploy command | `npx wrangler deploy` |
-| Production branch | `main` |
-| Build variables | `VITE_API_URL` = `https://api.<domain>/api`, `NODE_VERSION` = `24` |
-
-`VITE_API_URL` must be a **build** variable, not a runtime one: Vite
+`.github/workflows/deploy-web.yml` builds and publishes on every push to
+`main` that touches the frontend. It needs `WEB_BUCKET`,
+`WEB_DISTRIBUTION_ID` and `WEB_URL` among the environment variables from
+step 7. It sets `VITE_API_URL` from `API_URL` at build time, because Vite
 bakes it into the bundle.
-
-Then *Settings → Domains & Routes → Add → Custom domain* → the apex
-`<domain>`. Cloudflare creates the DNS record. Under *Settings → Build*,
-set build watch paths to exclude `porchlight-backend/*` and `infra/*`.
-Deep links like `/devices/x` work because of `not_found_handling:
-"single-page-application"` in `wrangler.jsonc`.
 
 ### 9. First release
 
@@ -257,7 +247,7 @@ and click the link it sends.
 
 | Task | How |
 |---|---|
-| Deploy | Push to `main`. Only backend or `infra/server` changes trigger it. |
+| Deploy | Push to `main`. Backend or `infra/server` changes run **Deploy API**; frontend changes run **Deploy web**. |
 | Roll back | Actions → an older green **Deploy API** run → *Re-run all jobs*. Images are immutable per commit, so that redeploys exactly that commit. |
 | Logs | `aws logs tail /porchlight/prod --follow` (streams `api/<id>` and `caddy/<id>`) |
 | Shell | `aws ssm start-session --target <INSTANCE_ID>` |
@@ -275,7 +265,7 @@ container's last log lines.
 | EC2 t4g.small | $0 until 2026-12-31 (AWS free trial), about $12 after |
 | Public IPv4 (Elastic IP) | about $3.65 |
 | EBS 20 GB gp3, ECR, S3, CloudWatch | about $2 |
-| Atlas M0, Cloudflare Workers (static assets), GitHub Actions | $0 |
+| CloudFront (always free: 1 TB and 10M requests a month), ACM, Atlas M0, GitHub Actions | $0 |
 
 New-account credits cover all of it for the first months. The budget
 alarm emails at 80% of `monthly_budget_usd` (default $20).

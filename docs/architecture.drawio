@@ -127,11 +127,14 @@
         <mxCell id="push" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Browser push services&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;FCM · Apple · Mozilla&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
           <mxGeometry x="1040" y="880" width="200" height="64" as="geometry" />
         </mxCell>
-        <mxCell id="cloudflare" value='&lt;span style="font-size:14px;color:#111827;"&gt;&lt;b&gt;Cloudflare&lt;/b&gt;&lt;/span&gt;' style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#fff7ed;strokeColor=#f38020;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=12;spacingTop=6;" vertex="1" parent="1">
+        <mxCell id="edge" value='&lt;span style="font-size:14px;color:#111827;"&gt;&lt;b&gt;AWS · CloudFront is global&lt;/b&gt;&lt;/span&gt;' style="points=[];outlineConnect=0;html=1;whiteSpace=wrap;fontSize=12;fontStyle=0;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_aws_cloud_alt;strokeColor=#232F3E;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontColor=#232F3E;dashed=0;strokeWidth=2;" vertex="1" parent="1">
           <mxGeometry x="1300" y="880" width="360" height="150" as="geometry" />
         </mxCell>
-        <mxCell id="workers" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Workers · static assets&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;serves the React build at porchl.stream&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="cloudflare">
-          <mxGeometry x="20" y="40" width="320" height="80" as="geometry" />
+        <mxCell id="cdn" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;CloudFront&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;HTTPS · app routes · headers&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;reads S3 through OAC&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="edge">
+          <mxGeometry x="20" y="40" width="170" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="webbucket" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;S3&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;porchlight-web&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;the React build&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="edge">
+          <mxGeometry x="205" y="40" width="135" height="80" as="geometry" />
         </mxCell>
         <mxCell id="lg-e0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;" edge="1" parent="legend">
           <mxGeometry relative="1" as="geometry">
@@ -240,8 +243,12 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e-workers" value='&lt;span style="font-size:10px;color:#374151;"&gt;HTTPS · loads the app&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.6000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5625;entryY=0.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="user" target="workers">
+        <mxCell id="e-web" value='&lt;span style="font-size:10px;color:#374151;"&gt;HTTPS · loads the app&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.3625;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="user" target="cdn">
           <mxGeometry x="0.0000" relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e-oac" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=1.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;" edge="1" parent="1" source="cdn" target="webbucket">
+          <mxGeometry relative="1" as="geometry">
           </mxGeometry>
         </mxCell>
         <mxCell id="e-setup" value="&lt;span style=&quot;font-size:10px;color:#374151;&quot;&gt;First-time setup: the phone joins the doorbell's own Wi-Fi access point (WPA2)&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:10px;color:#374151;&quot;&gt;and sends the home network's name and password to a page the doorbell serves&lt;/span&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#6b7280;strokeWidth=1.5;dashed=1;dashPattern=2 3;exitX=1.0000;exitY=0.8947;exitDx=0;exitDy=0;entryX=0.5000;entryY=1.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="user" target="device">
@@ -273,17 +280,11 @@
         <mxCell id="terraform" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Terraform&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;AWS + Cloudflare providers&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;state in S3 (versioned)&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="laptop">
           <mxGeometry x="20" y="180" width="240" height="80" as="geometry" />
         </mxCell>
-        <mxCell id="cf" value='&lt;span style="font-size:14px;color:#111827;"&gt;&lt;b&gt;Cloudflare&lt;/b&gt;&lt;/span&gt;' style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#fff7ed;strokeColor=#f38020;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=12;spacingTop=6;" vertex="1" parent="1">
-          <mxGeometry x="440" y="110" width="480" height="280" as="geometry" />
+        <mxCell id="cf" value='&lt;span style="font-size:14px;color:#111827;"&gt;&lt;b&gt;Cloudflare · DNS only&lt;/b&gt;&lt;/span&gt;' style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#fff7ed;strokeColor=#f38020;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=12;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="440" y="110" width="260" height="280" as="geometry" />
         </mxCell>
-        <mxCell id="wbuilds" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Workers Builds&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;npm run build · wrangler deploy&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="cf">
-          <mxGeometry x="250" y="40" width="210" height="80" as="geometry" />
-        </mxCell>
-        <mxCell id="dns" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;DNS&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;porchl.stream · api → Elastic IP&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;SES DKIM · MAIL FROM · DMARC&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="cf">
+        <mxCell id="dns" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;DNS&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;porchl.stream → CloudFront&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;api → Elastic IP · SES · ACM validation&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="cf">
           <mxGeometry x="20" y="110" width="210" height="80" as="geometry" />
-        </mxCell>
-        <mxCell id="workers" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Workers&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;static assets: the React app&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="cf">
-          <mxGeometry x="250" y="180" width="210" height="80" as="geometry" />
         </mxCell>
         <mxCell id="gh" value='&lt;span style="font-size:14px;color:#111827;"&gt;&lt;b&gt;GitHub&lt;/b&gt;&lt;/span&gt;' style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#f6f8fa;strokeColor=#24292f;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=12;spacingTop=6;" vertex="1" parent="1">
           <mxGeometry x="1000" y="110" width="680" height="280" as="geometry" />
@@ -291,26 +292,32 @@
         <mxCell id="repo" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Repositories&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;app + backend · doorbell device&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;Dependabot: npm · Docker · Compose · Actions · Terraform&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="gh">
           <mxGeometry x="20" y="40" width="640" height="80" as="geometry" />
         </mxCell>
-        <mxCell id="actions" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;GitHub Actions · Deploy API&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;on pushes to main that change the backend or the server config&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;ubuntu-24.04-arm runner · environment: production&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;build → push → release → health check from outside&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="gh">
+        <mxCell id="actions" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;GitHub Actions · Deploy API, Deploy web&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;on pushes to main: backend changes → the API, frontend changes → the web app&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;ubuntu-24.04-arm runners · environment: production&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;build → publish → release or invalidate → check from outside&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="gh">
           <mxGeometry x="20" y="152" width="640" height="108" as="geometry" />
         </mxCell>
         <mxCell id="aws" value='&lt;span style="font-size:14px;color:#111827;"&gt;&lt;b&gt;AWS&lt;/b&gt;&lt;/span&gt;' style="points=[];outlineConnect=0;html=1;whiteSpace=wrap;fontSize=12;fontStyle=0;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_aws_cloud_alt;strokeColor=#232F3E;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontColor=#232F3E;dashed=0;strokeWidth=2;" vertex="1" parent="1">
-          <mxGeometry x="440" y="450" width="1240" height="450" as="geometry" />
+          <mxGeometry x="440" y="450" width="1260" height="450" as="geometry" />
         </mxCell>
         <mxCell id="region" value='&lt;span style="font-size:11px;color:#4b5563;"&gt;eu-west-1 · Ireland&lt;/span&gt;' style="points=[];outlineConnect=0;html=1;whiteSpace=wrap;fontSize=12;fontStyle=0;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_region;strokeColor=#00A4A6;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontColor=#147EBA;dashed=1;" vertex="1" parent="aws">
-          <mxGeometry x="20" y="40" width="1200" height="390" as="geometry" />
+          <mxGeometry x="20" y="40" width="1220" height="390" as="geometry" />
         </mxCell>
         <mxCell id="iam" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;IAM&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;GitHub OIDC · deploy role · storage user&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="region">
-          <mxGeometry x="570" y="60" width="140" height="80" as="geometry" />
+          <mxGeometry x="560" y="60" width="116" height="80" as="geometry" />
         </mxCell>
         <mxCell id="ecr" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;ECR&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;API images, tagged by commit&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="region">
-          <mxGeometry x="730" y="60" width="140" height="80" as="geometry" />
+          <mxGeometry x="691" y="60" width="116" height="80" as="geometry" />
         </mxCell>
         <mxCell id="s3" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;S3&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;server release bundles · Terraform state&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="region">
-          <mxGeometry x="890" y="60" width="140" height="80" as="geometry" />
+          <mxGeometry x="822" y="60" width="116" height="80" as="geometry" />
         </mxCell>
         <mxCell id="ssm" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;Systems Manager&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;Run Command · Parameter Store · Session Manager&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="region">
-          <mxGeometry x="1050" y="60" width="140" height="80" as="geometry" />
+          <mxGeometry x="953" y="60" width="116" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="s3web" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;S3 · web&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;porchlight-web: the React build&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="region">
+          <mxGeometry x="1084" y="60" width="116" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="cdn" value='&lt;span style="font-size:13px;color:#111827;"&gt;&lt;b&gt;CloudFront&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;global, not regional · porchl.stream · ACM in us-east-1&lt;/span&gt;' style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fontSize=12;fontColor=#1f2937;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="region">
+          <mxGeometry x="1084" y="200" width="116" height="86" as="geometry" />
         </mxCell>
         <mxCell id="ec2" value='&lt;span style="font-size:11px;color:#4b5563;"&gt;EC2 t4g.small · Amazon Linux 2023 arm64&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:11px;color:#4b5563;"&gt;Docker Compose · Elastic IP · only 80/443 open, no SSH&lt;/span&gt;' style="points=[];outlineConnect=0;html=1;whiteSpace=wrap;fontSize=12;fontStyle=0;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_ec2_instance_contents;strokeColor=#D86613;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontColor=#D86613;dashed=0;" vertex="1" parent="region">
           <mxGeometry x="20" y="60" width="400" height="200" as="geometry" />
@@ -377,14 +384,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e-wb" value='&lt;span style="font-size:10px;color:#374151;"&gt;push to main&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=1.0000;entryY=0.5000;entryDx=0;entryDy=0;" edge="1" parent="1" source="repo" target="wbuilds">
-          <mxGeometry x="0.0000" relative="1" as="geometry">
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="e-wdeploy" value='&lt;span style="font-size:10px;color:#374151;"&gt;deploy&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="wbuilds" target="workers">
-          <mxGeometry x="0.0000" relative="1" as="geometry">
-          </mxGeometry>
-        </mxCell>
         <mxCell id="e-ci" value='&lt;span style="font-size:10px;color:#374151;"&gt;push to main&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="repo" target="actions">
           <mxGeometry x="0.0000" relative="1" as="geometry">
             <mxPoint x="60.0" y="0.0" as="offset" />
@@ -406,47 +405,56 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e-tf-aws" value='&lt;span style="font-size:10px;color:#374151;"&gt;≈46 AWS resources&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.0000;entryY=0.1333;entryDx=0;entryDy=0;" edge="1" parent="1" source="terraform" target="aws">
+        <mxCell id="e-tf-aws" value='&lt;span style="font-size:10px;color:#374151;"&gt;≈55 AWS resources&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.0000;entryY=0.1333;entryDx=0;entryDy=0;" edge="1" parent="1" source="terraform" target="aws">
           <mxGeometry x="0.4000" relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="180" y="510" />
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e-oidc" value='&lt;span style="font-size:10px;color:#374151;"&gt;OIDC token →&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:10px;color:#374151;"&gt;deploy role&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.1250;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="actions" target="iam">
+        <mxCell id="e-oidc" value='&lt;span style="font-size:10px;color:#374151;"&gt;OIDC token →&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:10px;color:#374151;"&gt;deploy role&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.0906;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="actions" target="iam">
           <mxGeometry x="-0.4444" relative="1" as="geometry">
           </mxGeometry>
         </mxCell>
-        <mxCell id="e-push" value='&lt;span style="font-size:10px;color:#374151;"&gt;arm64 image&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.3750;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="actions" target="ecr">
+        <mxCell id="e-push" value='&lt;span style="font-size:10px;color:#374151;"&gt;arm64 image&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.2953;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="actions" target="ecr">
           <mxGeometry x="-0.4444" relative="1" as="geometry">
           </mxGeometry>
         </mxCell>
-        <mxCell id="e-bundle" value='&lt;span style="font-size:10px;color:#374151;"&gt;server bundle&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.6250;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="actions" target="s3">
+        <mxCell id="e-bundle" value='&lt;span style="font-size:10px;color:#374151;"&gt;server bundle&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="actions" target="s3">
           <mxGeometry x="-0.4444" relative="1" as="geometry">
           </mxGeometry>
         </mxCell>
-        <mxCell id="e-run" value='&lt;span style="font-size:10px;color:#374151;"&gt;Run Command&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.8750;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="actions" target="ssm">
+        <mxCell id="e-run" value='&lt;span style="font-size:10px;color:#374151;"&gt;Run Command&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.7047;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="actions" target="ssm">
           <mxGeometry x="-0.4444" relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e-web" value='&lt;span style="font-size:10px;color:#374151;"&gt;web build,&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:10px;color:#374151;"&gt;then invalidate&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.9094;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="actions" target="s3web">
+          <mxGeometry x="-0.4444" relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e-oac" value='&lt;span style="font-size:10px;color:#374151;"&gt;OAC&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.5000;exitY=0.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=1.0000;entryDx=0;entryDy=0;" edge="1" parent="1" source="cdn" target="s3web">
+          <mxGeometry x="0.0000" relative="1" as="geometry">
+            <mxPoint x="24.0" y="0.0" as="offset" />
           </mxGeometry>
         </mxCell>
         <mxCell id="e-pull" value='&lt;span style="font-size:10px;color:#374151;"&gt;docker pull&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=1.0000;entryY=0.5000;entryDx=0;entryDy=0;" edge="1" parent="1" source="ecr" target="ec2">
-          <mxGeometry x="0.4000" relative="1" as="geometry">
+          <mxGeometry x="0.3123" relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1260" y="650" />
+              <mxPoint x="1209" y="650" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="e-fetch" value='&lt;span style="font-size:10px;color:#374151;"&gt;release bundle (compose, Caddyfile)&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=1.0000;entryY=0.7000;entryDx=0;entryDy=0;" edge="1" parent="1" source="s3" target="ec2">
-          <mxGeometry x="0.5667" relative="1" as="geometry">
+          <mxGeometry x="0.5000" relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1420" y="690" />
+              <mxPoint x="1340" y="690" />
             </Array>
           </mxGeometry>
         </mxCell>
         <mxCell id="e-deploy" value='&lt;span style="font-size:10px;color:#374151;"&gt;runs deploy.sh&lt;/span&gt;&lt;br&gt;&lt;span style="font-size:10px;color:#374151;"&gt;secrets → container env&lt;/span&gt;' style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;endSize=7;fontSize=10;fontColor=#374151;labelBackgroundColor=#ffffff;jumpStyle=arc;jumpSize=10;strokeColor=#374151;strokeWidth=1.5;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=1.0000;entryY=0.9000;entryDx=0;entryDy=0;" edge="1" parent="1" source="ssm" target="ec2">
-          <mxGeometry x="0.7000" relative="1" as="geometry">
+          <mxGeometry x="0.6527" relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1580" y="730" />
+              <mxPoint x="1471" y="730" />
             </Array>
           </mxGeometry>
         </mxCell>
