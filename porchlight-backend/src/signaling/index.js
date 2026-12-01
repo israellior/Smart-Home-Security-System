@@ -24,6 +24,7 @@ import {
 import { onDeviceHello, handleUpdateStatus } from '../services/updates/index.js';
 import { relayNetworks, relayStatus } from '../services/wifi.js';
 import { onFacesHello, handleFacesStatus, visitorNames } from '../services/faces.js';
+import { toDevice, isOnline } from '../devicelink/send.js';
 import * as registry from './registry.js';
 import {
   ROLE_DEVICE,
@@ -41,6 +42,12 @@ import {
  * It carries alerts up from the doorbell, viewer requests down to it, and
  * new events out to anyone with the activity list open. It does not carry
  * media: that is the SFU's job, and this server is never in that path.
+ *
+ * Doorbells are moving off it, to MQTT through AWS IoT Core: what they say
+ * then arrives through devicelink/inbox.js, and what is said to them leaves
+ * through devicelink/send.js. What a doorbell's messages *mean* is decided
+ * here either way - routeDeviceFrame below is shared - so the two
+ * transports cannot drift apart while both exist.
  */
 
 // A socket that connects and says nothing is either broken or probing.
@@ -125,9 +132,20 @@ function send(socket, payload) {
  */
 async function setConnected(device, value) {
   try {
+    const now = new Date();
     await Device.updateOne(
-      value ? { _id: device._id } : { _id: device._id, connected: { $ne: value } },
-      { $set: { connected: value, ...(value ? { lastContactAt: new Date() } : {}) } }
+      // Going offline over the socket says nothing about a doorbell that
+      // has since connected through IoT Core: only its own disconnect
+      // event may take that back.
+      value
+        ? { _id: device._id }
+        : { _id: device._id, connected: { $ne: value }, 'presence.via': { $ne: 'iot' } },
+      {
+        $set: {
+          connected: value,
+          ...(value && { lastContactAt: now, presence: { via: 'ws', version: null, at: now } })
+        }
+      }
     );
   } catch (err) {
     console.error(`Could not record presence for ${device.deviceId || device._id}:`, err.message);
@@ -138,6 +156,36 @@ function broadcastPresence(deviceKey, connected) {
   for (const socket of registry.browserSockets(deviceKey)) {
     send(socket, { type: 'presence', connected });
   }
+}
+
+/**
+ * What follows a doorbell coming online, whichever way it connected: the
+ * socket's hello, or IoT Core's connect event (devicelink/presence.js).
+ *
+ * The old signal reading goes first. A new connection reports its own
+ * straight after, and the old one's must not stand in its way: a reconnect
+ * that replaced its predecessor never ran the close that clears it, and its
+ * first report would land inside LINK_MIN_INTERVAL_MS of the last.
+ */
+export function deviceConnected(deviceKey) {
+  links.delete(deviceKey);
+  broadcastPresence(deviceKey, true);
+}
+
+/** And going offline - the socket's close, or IoT Core's disconnect. */
+export function deviceDisconnected(deviceKey) {
+  broadcastPresence(deviceKey, false);
+  // A signal strength for a doorbell that is not there would be a claim
+  // about a connection that no longer exists.
+  links.delete(deviceKey);
+
+  // The call is over from the doorbell's side whether or not the viewers
+  // know yet - webrtc-video.py exits when the room empties or when it
+  // cannot rejoin, and the daemon learns that from a pidfd, not from us.
+  // So the floor goes with it. Without this a device dropping mid-call
+  // left the microphone held by whoever had it, through the whole
+  // reconnect and long after there was anybody to talk to.
+  releaseWhoeverHolds(deviceKey);
 }
 
 /**
@@ -158,8 +206,7 @@ const links = new Map(); // deviceKey -> { rssi, at }
 // each frame fans out to every browser watching.
 const LINK_MIN_INTERVAL_MS = 5_000;
 
-function handleLink(socket, frame) {
-  const { deviceKey } = socket.ctx;
+function handleLink({ deviceKey }, frame) {
   const rssi = frame.rssi;
   if (rssi !== null && !(Number.isFinite(rssi) && rssi >= -120 && rssi <= 0)) return;
   // The network's name, from bridges that send it. At most 32 bytes in
@@ -186,17 +233,22 @@ function handleLink(socket, frame) {
  * place to trigger it - a viewer who has asked for a token is a viewer
  * who is about to join, whether or not their browser socket is up.
  *
- * Returns false when the doorbell is not connected, so the caller can
- * say so rather than leaving someone watching a black rectangle.
+ * Sent even to a doorbell that is offline. One on IoT Core is held the cue
+ * for thirty seconds and gets it if it is back by then - see devicelink/
+ * send.js. One still on the WebSocket has noteWatchIntent below for that,
+ * which the caller decides on.
  */
-export function requestViewer(deviceKey, peer) {
-  const target = registry.deviceSocket(deviceKey);
-  if (!target) return false;
-  return send(target, { type: 'viewer-requested', peer });
+export async function requestViewer(device, peer) {
+  const { sent } = await toDevice(device, { type: 'viewer-requested', peer });
+  return sent;
 }
 
 /**
  * Somebody pressed Watch while the doorbell was not connected.
+ *
+ * Only for a doorbell on the WebSocket, and goes when the last of them
+ * moves to IoT Core: there, the cue itself waits in the doorbell's session
+ * with a thirty-second expiry, which is this, kept by IoT Core.
  *
  * One entry per doorbell, replayed once when it says hello, thrown away
  * after WATCH_INTENT_TTL_MS. Without it, a viewer who asks eight seconds
@@ -247,13 +299,15 @@ let intentWrites = 0;
  * the intent was still fresh: a stale one must not survive to be replayed
  * against the *next* reconnect, by which time it is minutes old.
  */
-function replayWatchIntent(deviceKey) {
+function replayWatchIntent(device) {
+  const deviceKey = String(device._id);
   const waiting = pendingWatch.get(deviceKey);
   if (!waiting) return;
   pendingWatch.delete(deviceKey);
 
   if (Date.now() - waiting.at >= WATCH_INTENT_TTL_MS) return;
-  requestViewer(deviceKey, waiting.peer);
+  // Down the socket that just said hello - toDevice finds it registered.
+  requestViewer(device, waiting.peer);
 }
 
 /**
@@ -264,12 +318,21 @@ function replayWatchIntent(deviceKey) {
  * doorbell keeps a socket open to a server that will 401 its every HTTP
  * call and never tell it why: no fault LED, no reconnect, nothing in any
  * log at the house.
+ *
+ * A doorbell on IoT Core has no socket here to close, and is told with a
+ * `removed` message instead - the same news, for the bridge to turn into
+ * the same fault. Its certificate is still good until the provisioning
+ * side retires it; anything it says meanwhile is dropped by the inbox,
+ * which finds no doorbell by that name.
  */
-export function disconnectHardware(deviceKey, reason = 'Device removed') {
-  for (const socket of registry.hardwareSockets(deviceKey)) {
+export async function disconnectHardware(device, reason = 'Device removed') {
+  const deviceKey = String(device._id);
+  const sockets = registry.hardwareSockets(deviceKey);
+  for (const socket of sockets) {
     send(socket, { type: 'hello-error', error: reason });
     socket.close(CLOSE_UNAUTHORIZED, reason);
   }
+  if (sockets.length === 0) await toDevice(device, { type: 'removed', reason });
   pendingWatch.delete(deviceKey);
   links.delete(deviceKey);
 }
@@ -297,10 +360,18 @@ export function disconnectUser(userId, reason = 'Signed out') {
  * Single-process assumption, and worth naming: with two app servers this
  * would need presence keyed per instance, because one booting would wipe
  * the other's live connections.
+ *
+ * Only the WebSocket's doorbells. One on IoT Core is connected to IoT
+ * Core, not to this process, and a restart here changes nothing about it.
+ * When the last doorbell has moved, this goes - and the single-process
+ * assumption with it.
  */
 export async function resetPresence() {
   try {
-    const res = await Device.updateMany({ connected: true }, { $set: { connected: false } });
+    const res = await Device.updateMany(
+      { connected: true, 'presence.via': { $ne: 'iot' } },
+      { $set: { connected: false } }
+    );
     if (res.modifiedCount > 0) console.log(`Presence reset for ${res.modifiedCount} device(s)`);
   } catch (err) {
     console.error('Could not reset presence:', err.message);
@@ -509,20 +580,16 @@ async function handleHello(socket, frame) {
   const deviceKey = String(device._id);
   const role = frame.role;
 
+  // What the doorbell can do - install updates, change wi-fi, recognise
+  // faces - is not kept here. Its hello writes it to the Device (see
+  // onDeviceHello and onFacesHello), where it means the same whichever way
+  // the doorbell is connected, and any process can read it.
   socket.ctx = {
     role,
     device,
     deviceKey,
     userId: result.userId || null,
-    peerId: role === ROLE_BROWSER ? nextPeerId++ : null,
-    // A bridge new enough to install updates says so in its hello. One
-    // that does not would ignore the update frame, so it is never sent one.
-    // The same for changing wi-fi.
-    updater: role === ROLE_DEVICE && frame.updater === true,
-    wifi: role === ROLE_DEVICE && frame.wifi === true,
-    // And recognising faces: a doorbell that does not say so is never sent
-    // the list of people, which it would ignore.
-    faces: role === ROLE_DEVICE && Boolean(frame.faces) && typeof frame.faces === 'object'
+    peerId: role === ROLE_BROWSER ? nextPeerId++ : null
   };
 
   const displaced = registry.add(deviceKey, role, socket);
@@ -541,8 +608,9 @@ async function handleHello(socket, frame) {
     device: deviceKey,
     peer: socket.ctx.peerId,
     // So a browser renders the right state immediately instead of
-    // assuming offline until the next transition.
-    connected: registry.isDeviceOnline(deviceKey),
+    // assuming offline until the next transition. `device` is fresh - it
+    // was read to authenticate this socket a moment ago.
+    connected: isOnline(device),
     // Who is recording, for the same reason: a viewer arriving mid-recording
     // should see the button taken, not find out by pressing it. Who is
     // talking and how good the doorbell's Wi-Fi is, likewise, so neither
@@ -556,13 +624,8 @@ async function handleHello(socket, frame) {
   });
 
   if (role === ROLE_DEVICE) {
-    // A new connection reports its own signal straight after this. The
-    // old one's reading must not stand in the way: a reconnect that
-    // replaced its predecessor never ran the close that clears it, and
-    // its first report would land inside LINK_MIN_INTERVAL_MS of the last.
-    links.delete(deviceKey);
     await setConnected(device, true);
-    broadcastPresence(deviceKey, true);
+    deviceConnected(deviceKey);
     // What it is running, and so how its last update went. Not awaited
     // into the hello: a slow write must not hold up the call below.
     onDeviceHello(device, frame).catch((err) => {
@@ -575,81 +638,84 @@ async function handleHello(socket, frame) {
     // Last, and after presence: a viewer's browser should have the
     // doorbell showing as connected before the call it asked for
     // arrives, not after.
-    replayWatchIntent(deviceKey);
+    replayWatchIntent(device);
   }
 }
 
 async function routeFrame(socket, frame) {
-  const { role } = socket.ctx;
+  const { role, device, deviceKey } = socket.ctx;
 
-  switch (frame.type) {
-    case 'event':
-      // Only the daemon reports events. The media script has no sensors
-      // and a browser has no business inventing doorbell presses.
-      if (role !== ROLE_DEVICE) return;
-      return handleEvent(socket, frame);
+  if (frame.type === 'watch') {
+    if (role === ROLE_BROWSER) await handleWatch(socket);
+    return;
+  }
+  if (frame.type === 'ping') return void send(socket, { type: 'pong' });
 
-    case 'watch':
-      if (role !== ROLE_BROWSER) return;
-      return handleWatch(socket);
-
-    case 'link':
-      // The daemon's bridge, which is the process on the network.
-      if (role !== ROLE_DEVICE) return;
-      return handleLink(socket, frame);
-
-    case 'wifi-networks':
-      if (role !== ROLE_DEVICE) return;
-      return relayNetworks(socket.ctx.device, frame);
-
-    case 'wifi-status':
-      if (role !== ROLE_DEVICE) return;
-      return relayStatus(socket.ctx.device, frame);
-
-    case 'update-status':
-      if (role !== ROLE_DEVICE) return;
-      return handleUpdateStatus(socket.ctx.device, frame).catch((err) => {
-        console.error('Update status not recorded:', err.message);
-      });
-
-    case 'faces-status':
-      if (role !== ROLE_DEVICE) return;
-      return handleFacesStatus(socket.ctx.device, frame).catch((err) => {
-        console.error('Faces status not recorded:', err.message);
-      });
-
-    case 'ping':
-      return void send(socket, { type: 'pong' });
-
-    default:
-      return; // Unknown frames are ignored, not answered.
+  // Everything else is the doorbell's own to say: the media script has no
+  // sensors, and a browser has no business inventing doorbell presses.
+  if (role !== ROLE_DEVICE) return;
+  try {
+    await routeDeviceFrame({ device, deviceKey, receivedAt: new Date() }, frame);
+  } catch (err) {
+    // Nothing goes back. For an alert that is the rule handleEvent
+    // describes; for the rest, a report not recorded is one the doorbell
+    // makes again with its next change.
+    console.error(`${frame.type} from ${device.deviceId} not handled (nothing sent back):`, err.message);
   }
 }
 
-async function handleEvent(socket, frame) {
-  const { device } = socket.ctx;
+/**
+ * What a doorbell's message means, whichever way it came: the socket above,
+ * or the inbox (devicelink/inbox.js). `from` is the doorbell as
+ * { device, deviceKey, receivedAt }, where receivedAt is when it said it -
+ * the inbox's messages can be handled some time after.
+ *
+ * Throws when the failure is ours and may pass, and the transport decides
+ * what that means: the socket answers nothing, the inbox leaves the message
+ * to be tried again. Unknown types are ignored, not answered.
+ *
+ * Not the hello: on the socket that is authentication too, and through IoT
+ * Core the certificate already was - each transport handles its own.
+ */
+export async function routeDeviceFrame(from, frame) {
+  switch (frame.type) {
+    case 'event':
+      return handleEvent(from, frame);
+    case 'link':
+      // The daemon's bridge, which is the process on the network.
+      return handleLink(from, frame);
+    case 'wifi-networks':
+      return relayNetworks(from.device, frame);
+    case 'wifi-status':
+      return relayStatus(from.device, frame);
+    case 'update-status':
+      return handleUpdateStatus(from.device, frame, from.receivedAt);
+    case 'faces-status':
+      return handleFacesStatus(from.device, frame);
+    default:
+      return;
+  }
+}
+
+/**
+ * RULE 3, and the single most consequential behaviour in this file: if
+ * storing the alert fails, this throws and nothing is sent. Not an ack,
+ * not an error frame, not a close. An unacknowledged alert is one the
+ * device keeps retrying, which is exactly what should happen when the
+ * failure was ours and temporary. Answering `ok: false` there would make
+ * the doorbell discard a real visitor permanently because our database
+ * hiccuped.
+ */
+async function handleEvent({ device }, frame) {
   const { eventId, kind, at, meta } = frame;
 
-  let result;
-  try {
-    result = await ingestEvent({ device, eventId, kind, at, meta });
-  } catch (err) {
-    // RULE 3, and the single most consequential line in this file.
-    //
-    // Send nothing. Not an ack, not an error frame, not a close. An
-    // unacknowledged alert is one the device keeps retrying, which is
-    // exactly what should happen when the failure was ours and
-    // temporary. Answering `ok: false` here would make the doorbell
-    // discard a real visitor permanently because our database hiccuped.
-    console.error(`Ingest failed for event ${eventId} (no ack sent):`, err.message);
-    return;
-  }
+  const result = await ingestEvent({ device, eventId, kind, at, meta });
 
   if (result.outcome === REJECTED) {
     // Permanent, and the device is meant to drop it. Only reached for
     // things that will still be wrong next time - an unknown kind, an
     // unparseable timestamp.
-    send(socket, { type: 'event-ack', eventId, kind, ok: false, error: result.reason });
+    await toDevice(device, { type: 'event-ack', eventId, kind, ok: false, error: result.reason });
     return;
   }
 
@@ -657,14 +723,26 @@ async function handleEvent(socket, frame) {
   // device dedupes its own outbox by (eventId, kind), so a motion
   // acknowledged as "ring" because a later press upgraded the record
   // would leave the motion looking unsent forever.
-  send(socket, { type: 'event-ack', eventId, kind, ok: true });
+  //
+  // An ack that cannot be delivered needs nothing more: the doorbell sends
+  // the alert again, it is stored as the duplicate it is, and acknowledged
+  // again.
+  await toDevice(device, { type: 'event-ack', eventId, kind, ok: true });
 }
 
-function handleWatch(socket) {
+async function handleWatch(socket) {
   const { deviceKey, peerId } = socket.ctx;
-  const target = registry.deviceSocket(deviceKey);
 
-  if (!target) {
+  // Read fresh: the Device on this browser's socket is from when it
+  // connected, and the doorbell may have come and gone since.
+  const device = await Device.findById(deviceKey);
+  if (!device) return;
+
+  // Sent either way - a doorbell on IoT Core that is back within thirty
+  // seconds still gets it.
+  await requestViewer(device, peerId);
+
+  if (!isOnline(device)) {
     // Held, not just refused. The answer stays honest - the doorbell is
     // not connected *right now* - but a reconnect inside the next thirty
     // seconds now starts the call instead of needing the button pressed
@@ -676,8 +754,7 @@ function handleWatch(socket) {
 
   // The device stops any recording first, then hands the call to the
   // media script. Deliberately not an offer: with LiveKit there is no SDP
-  // on this socket in either direction, and this frame stays a cue.
-  send(target, { type: 'viewer-requested', peer: peerId });
+  // on this socket in either direction, and the cue stays a cue.
   send(socket, { type: 'watch-requested', peer: peerId });
 }
 
@@ -713,17 +790,6 @@ function handleClose(socket) {
   // offline there would be wrong and would flap the UI.
   if (role === ROLE_DEVICE && removed && !registry.isDeviceOnline(deviceKey)) {
     setConnected(device, false);
-    broadcastPresence(deviceKey, false);
-    // A signal strength for a doorbell that is not there would be a claim
-    // about a connection that no longer exists.
-    links.delete(deviceKey);
-
-    // The call is over from the doorbell's side whether or not the
-    // viewers know yet - webrtc-video.py exits when the room empties or
-    // when it cannot rejoin, and the daemon learns that from a pidfd, not
-    // from us. So the floor goes with it. Without this a device dropping
-    // mid-call left the microphone held by whoever had it, through the
-    // whole reconnect and long after there was anybody to talk to.
-    releaseWhoeverHolds(deviceKey);
+    deviceDisconnected(deviceKey);
   }
 }

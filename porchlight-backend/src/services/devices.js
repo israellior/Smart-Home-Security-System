@@ -73,5 +73,5 @@ export async function purgeDevice(device) {
   // No fault LED, no reconnect, nothing at the house to suggest anything
   // is wrong. Which is also why deleting deserves a confirmation that
   // says what it does to the unit on the wall.
-  disconnectHardware(String(deviceId), 'This doorbell was deleted');
+  await disconnectHardware(device, 'This doorbell was deleted');
 }

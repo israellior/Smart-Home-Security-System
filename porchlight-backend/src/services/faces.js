@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Device } from '../models/Device.js';
 import { Person } from '../models/Person.js';
 import { storageConfigured, faceKey, signFaceDownload } from '../config/storage.js';
+import { toDevice, isOnline } from '../devicelink/send.js';
 import * as registry from '../signaling/registry.js';
 
 /**
@@ -87,12 +88,17 @@ async function syncFrame(device) {
  * Sends the current list to the doorbell, if it is online and can use it.
  * Returns whether it went. A doorbell that is offline is not owed anything:
  * its next hello reports an old revision and gets the list then.
+ *
+ * `device.faces` is what its last hello said about faces - null when it
+ * cannot recognise anyone, and would ignore the list. `justHeard` is for the
+ * hello itself: the doorbell has just spoken, so it is online whatever
+ * `connected` says yet.
  */
-export async function sendFaces(device) {
-  const socket = registry.deviceSocket(String(device._id));
-  if (!socket || !socket.ctx?.faces || !storageConfigured || !device.deviceId) return false;
+export async function sendFaces(device, { justHeard = false } = {}) {
+  if (!device.faces || !storageConfigured || !device.deviceId) return false;
+  if (!justHeard && !isOnline(device)) return false;
   const frame = await syncFrame(device);
-  const sent = send(socket, frame);
+  const { sent } = await toDevice(device, frame, { online: true });
   if (sent) {
     const photos = frame.people.reduce((n, p) => n + p.photos.length, 0);
     console.log(`Faces: list ${frame.revision} sent to ${device.deviceId} - ${frame.people.length} people, ${photos} photos`);
@@ -115,18 +121,23 @@ export async function facesChanged(deviceId) {
 /**
  * Every doorbell hello: whether it can recognise faces, with which model,
  * and which list it has. Behind, or never had one: it is sent the list.
+ *
+ * Also the way back from a list that arrived incomplete. Through IoT Core a
+ * list comes one person per message, and a bridge missing a part says hello
+ * again rather than apply half a list - which reports the old revision, and
+ * gets it whole again from here.
  */
-export async function onFacesHello(device, frame) {
+export async function onFacesHello(device, frame, receivedAt = new Date()) {
   const faces = frame.faces && typeof frame.faces === 'object' ? frame.faces : null;
   const model = faces && typeof faces.model === 'string' ? faces.model.slice(0, 64) : null;
   const revision = faces && Number.isInteger(faces.revision) ? faces.revision : null;
   const fresh = await Device.findByIdAndUpdate(
     device._id,
-    { $set: { faces: faces ? { model, revision, reportedAt: new Date() } : null } },
+    { $set: { faces: faces ? { model, revision, reportedAt: receivedAt } : null } },
     { new: true }
   );
   if (!fresh || !faces) return;
-  if (revision !== (fresh.facesRevision ?? 0)) await sendFaces(fresh);
+  if (revision !== (fresh.facesRevision ?? 0)) await sendFaces(fresh, { justHeard: true });
 }
 
 /**

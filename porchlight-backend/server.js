@@ -7,6 +7,7 @@ import { attachSignaling, resetPresence } from './src/signaling/index.js';
 import { checkClockSkew } from './src/config/media.js';
 import { startRetentionSweep } from './src/services/events/retention.js';
 import { startUpdateSchedule } from './src/services/updates/index.js';
+import { startDeviceInbox, stopDeviceInbox } from './src/devicelink/inbox.js';
 
 const PORT = process.env.PORT || 4000;
 
@@ -16,8 +17,9 @@ async function main() {
   // enforces a rule that has no other enforcement, so serving traffic
   // without them is serving traffic with those rules switched off.
   await ensureIndexes();
-  // Also before the port opens: whatever the database last recorded,
-  // nothing is connected to a process that has only just started.
+  // Also before the port opens: whatever the database last recorded, no
+  // WebSocket is connected to a process that has only just started. (A
+  // doorbell on IoT Core is connected to IoT Core, and keeps its state.)
   await resetPresence();
 
   const app = createApp();
@@ -56,6 +58,11 @@ async function main() {
   // Software updates: finishes trials, gives up on silent updates, and
   // offers the latest release to doorbells in their 3am hour.
   startUpdateSchedule();
+
+  // What the doorbells on IoT Core have said, waiting in SQS - including
+  // whatever they said while this process was down for a deploy. Only when
+  // DEVICE_INBOX_URL is set; see src/config/deviceLink.js.
+  startDeviceInbox();
 }
 
 // Under Docker's default 10s stop timeout, after which it sends SIGKILL
@@ -71,13 +78,19 @@ function shutdown(server, wss, signal) {
     process.exit(1);
   }, SHUTDOWN_GRACE_MS).unref();
 
+  // Takes no more doorbell messages, and finishes the ones in hand. What
+  // does not finish is not deleted, so it waits in the queue for the next
+  // process - nothing a doorbell said is lost to a deploy.
+  const inboxStopped = stopDeviceInbox();
+
   // Stops accepting, and fires the callback once every connection -
   // upgraded WebSockets included - has ended. Idle keep-alive sockets
   // are closed by Node itself (19+), so they cannot hold this open.
   server.close(async () => {
     // After the sockets, not before: their close handlers write presence,
     // and those writes need the connection still up. What they miss,
-    // resetPresence() on the next start sweeps up.
+    // resetPresence() on the next start sweeps up. The inbox likewise.
+    await inboxStopped;
     await mongoose.disconnect().catch(() => {});
     console.log('Shut down cleanly');
     process.exit(0);

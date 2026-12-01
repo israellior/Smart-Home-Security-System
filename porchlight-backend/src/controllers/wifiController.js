@@ -15,8 +15,8 @@ function refuse(res, reason) {
  * socket as `wifi-networks`, a few seconds later - a scan takes that long,
  * and holding an HTTP request open for it would be the slow way round.
  */
-export function scanWifi(req, res) {
-  const result = requestScan(req.device);
+export async function scanWifi(req, res) {
+  const result = await requestScan(req.device);
   if (!result.sent) return refuse(res, result.reason);
   return res.status(202).json({ ok: true });
 }
@@ -27,7 +27,7 @@ export function scanWifi(req, res) {
  * this cannot strand it. Progress arrives on the socket as `wifi-status`,
  * matched on the id returned here.
  */
-export function joinWifi(req, res) {
+export async function joinWifi(req, res) {
   const { ssid, psk = '' } = req.body || {};
   if (typeof ssid !== 'string' || !ssid.trim() || Buffer.byteLength(ssid) > 32) {
     return res.status(400).json({ error: 'Choose a network' });
@@ -37,7 +37,7 @@ export function joinWifi(req, res) {
     return res.status(400).json({ error: 'A Wi-Fi password is 8 to 63 characters' });
   }
 
-  const result = requestJoin(req.device, ssid, psk);
+  const result = await requestJoin(req.device, ssid, psk);
   if (!result.sent) return refuse(res, result.reason);
   return res.status(202).json({ id: result.id });
 }

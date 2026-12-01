@@ -101,6 +101,26 @@ resource "aws_iam_role_policy" "api" {
         Effect   = "Allow"
         Action   = "s3:PutObject"
         Resource = "${aws_s3_bucket.db_backups.arn}/*"
+      },
+      {
+        # What the doorbells say (iot.tf): take a message, delete it once
+        # handled, or change how long it stays hidden - zero to hand it
+        # back for an early retry, longer for a slow handler. Not
+        # SendMessage: only IoT Core puts messages in.
+        Sid      = "ReadDeviceInbox"
+        Effect   = "Allow"
+        Action   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility"]
+        Resource = aws_sqs_queue.device_inbox.arn
+      },
+      {
+        # Commands to a doorbell, through the IoT Data API - an HTTPS call,
+        # no MQTT connection of the server's own. Down topics only: the
+        # server can never publish on a doorbell's up topics and pass for
+        # one.
+        Sid      = "CommandDoorbells"
+        Effect   = "Allow"
+        Action   = "iot:Publish"
+        Resource = "${local.iot_arn}:topic/porchlight/*/down/*"
       }
     ]
   })
@@ -160,6 +180,55 @@ resource "aws_iam_user_policy" "storage" {
         Effect   = "Allow"
         Action   = "s3:ListBucket"
         Resource = aws_s3_bucket.storage.arn
+      }
+    ]
+  })
+}
+
+# ---------------------------------------------------------------------
+# IoT Core's rules: the identity they deliver doorbell messages with.
+#
+# Trusted by the IoT service only on behalf of this account's porchlight_
+# rules. Without those conditions, IoT Core working for some other
+# account could be talked into using it - the "confused deputy". It may
+# add messages to the inbox and write down a rule's failures, and nothing
+# else: it cannot read the queue or touch the dead-letter queue.
+# ---------------------------------------------------------------------
+
+resource "aws_iam_role" "iot_rules" {
+  name        = "porchlight-iot-rules"
+  description = "IoT Core rules: deliver doorbell messages to SQS"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "iot.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+      Condition = {
+        StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+        ArnLike      = { "aws:SourceArn" = "${local.iot_arn}:rule/porchlight_*" }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "iot_rules" {
+  name = "deliver-device-messages"
+  role = aws_iam_role.iot_rules.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "DeliverToInbox"
+        Effect   = "Allow"
+        Action   = "sqs:SendMessage"
+        Resource = aws_sqs_queue.device_inbox.arn
+      },
+      {
+        Sid      = "ReportRuleErrors"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:DescribeLogStreams", "logs:PutLogEvents"]
+        Resource = "${aws_cloudwatch_log_group.iot_rule_errors.arn}:*"
       }
     ]
   })

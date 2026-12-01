@@ -2,11 +2,14 @@
 # the server depends on is declared here and a `terraform destroy` leaves
 # nothing behind.
 #
-# One public subnet and no private ones. A private subnet would need a
-# NAT gateway to reach Atlas, R2 and LiveKit - about $32/month, more than
-# the server - to protect an instance that already accepts nothing but
-# 80 and 443. When this becomes ECS behind a load balancer, that is the
-# point to add private subnets.
+# The server sits in the one public subnet. Moving it to a private one
+# would need a NAT gateway to reach LiveKit and the rest - about
+# $32/month, more than the server - to protect an instance that already
+# accepts nothing but 80 and 443. When this becomes ECS behind a load
+# balancer, that is the point to reconsider.
+#
+# The database is different: it never needs to reach out, so its two
+# private subnets (database.tf) need no NAT gateway at all.
 
 data "aws_availability_zones" "available" {
   state = "available"

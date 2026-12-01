@@ -56,6 +56,23 @@ const facesSchema = new mongoose.Schema(
   { _id: false }
 );
 
+// How `connected` was last decided, and what decides the next change.
+//
+// `via` is the transport the doorbell last connected by. A WebSocket's
+// presence is this process's own, and a restart clears it; IoT Core's is
+// IoT Core's, and only its own disconnect event may clear it. `version` and
+// `at` are that event's versionNumber and time, which devicelink/presence.js
+// orders the next one against - null and the time of the hello for the
+// WebSocket, which needs neither.
+const presenceSchema = new mongoose.Schema(
+  {
+    via: { type: String, enum: ['ws', 'iot'], required: true },
+    version: { type: Number, default: null },
+    at: { type: Date, required: true }
+  },
+  { _id: false }
+);
+
 const deviceSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, default: 'Front Door' },
@@ -70,12 +87,11 @@ const deviceSchema = new mongoose.Schema(
     // doorbell rather than to the doorbell itself - see
     // scripts/migrate-notification-prefs.mjs.
     //
-    // True once real hardware has connected and reported in at least
-    // once. Still nothing sets this: "connected" means *currently*, and
-    // only a socket whose close event means something can answer that.
-    // It belongs to the signaling layer. `lastContactAt` below is the
-    // honest thing this layer can say.
+    // Whether the hardware is connected *right now*. Written by whichever
+    // way it connects: the signaling socket's hello and close, or IoT
+    // Core's connect and disconnect events - see `presence` below.
     connected: { type: Boolean, default: false },
+    presence: { type: presenceSchema, default: null },
     // The code another user types to join this device - a flatmate, a
     // neighbour, someone who feeds the cat.
     //

@@ -1,6 +1,7 @@
 import { Device } from '../../models/Device.js';
 import { Release } from '../../models/Release.js';
 import { storageConfigured, signReleaseDownload } from '../../config/storage.js';
+import { toDevice, isOnline } from '../../devicelink/send.js';
 import * as registry from '../../signaling/registry.js';
 
 /**
@@ -85,10 +86,10 @@ export function latestRelease() {
  * and someone pressing Update now at the same moment cannot both send one.
  */
 export async function offerUpdate(device, release) {
-  const deviceKey = String(device._id);
-  const socket = registry.deviceSocket(deviceKey);
-  if (!socket) return { sent: false, reason: 'offline' };
-  if (!socket.ctx?.updater) return { sent: false, reason: 'no-updater' };
+  if (!isOnline(device)) return { sent: false, reason: 'offline' };
+  // A bridge new enough to install updates says so in its hello. One that
+  // does not would ignore the update frame, so it is never sent one.
+  if (!device.firmware?.updater) return { sent: false, reason: 'no-updater' };
   if (!storageConfigured) return { sent: false, reason: 'storage' };
 
   const url = await signReleaseDownload(release.version);
@@ -113,7 +114,7 @@ export async function offerUpdate(device, release) {
   );
   if (!claimed) return { sent: false, reason: 'busy' };
 
-  const delivered = send(socket, {
+  const { sent: delivered } = await toDevice(device, {
     type: 'update',
     version: release.version,
     url,
@@ -156,29 +157,41 @@ async function setState(device, state, { error = null, progress = null, extra = 
  * installing, rebooting, or failed with a reason. Matched on the version
  * being installed, so a report from an update the server has since given up
  * on cannot move a newer one.
+ *
+ * And on time: `receivedAt` is when the doorbell said it, and a report older
+ * than the last change is dropped. Through IoT Core reports reach us via a
+ * queue that keeps no order, and a late "downloading" must not take back an
+ * "installing". The change is stamped with that same time, so the next
+ * report is measured against the doorbell's clock-of-record, not against
+ * when we got round to it.
  */
 const REPORTED_STATES = ['downloading', 'installing', 'rebooting', 'failed'];
 
-export async function handleUpdateStatus(device, frame) {
+export async function handleUpdateStatus(device, frame, receivedAt = new Date()) {
   const { state, version } = frame;
   if (!REPORTED_STATES.includes(state) || typeof version !== 'string') return;
 
   const progress = Number.isFinite(frame.progress) ? Math.max(0, Math.min(1, frame.progress)) : null;
   const error = typeof frame.error === 'string' ? frame.error.slice(0, 300) : null;
-  const now = new Date();
   const updated = await Device.findOneAndUpdate(
-    { _id: device._id, 'update.version': version, 'update.state': { $in: IN_FLIGHT } },
+    {
+      _id: device._id,
+      'update.version': version,
+      'update.state': { $in: IN_FLIGHT },
+      'update.changedAt': { $lte: receivedAt }
+    },
     {
       $set: {
         'update.state': state,
-        'update.changedAt': now,
+        'update.changedAt': receivedAt,
         'update.progress': state === 'downloading' ? progress : null,
         'update.error': state === 'failed' ? error || 'The update did not install' : null,
-        ...(state === 'failed' && { 'update.finishedAt': now })
+        ...(state === 'failed' && { 'update.finishedAt': receivedAt })
       }
     },
     { new: true }
   );
+  if (!updated) return;
   if (state !== 'downloading' || progress === null) {
     console.log(`Update: ${device.deviceId} ${state} ${version}${error ? ` - ${error}` : ''}`);
   }
@@ -194,20 +207,27 @@ export async function handleUpdateStatus(device, frame) {
  * tick turns it into `done` once the window has passed. Coming back on
  * anything else after the reboot, or at any point during the trial, is the
  * rollback, and that release is not offered automatically again.
+ *
+ * Only a hello newer than the last one recorded counts. Over IoT Core hellos
+ * come through a queue that keeps no order, and an old one landing late
+ * would put the old version back - and turn a good update into a rollback.
+ * `receivedAt` is when the doorbell said it. Returns whether it counted.
  */
-export async function onDeviceHello(device, frame) {
+export async function onDeviceHello(device, frame, receivedAt = new Date()) {
   const version = typeof frame.version === 'string' && frame.version ? frame.version : null;
   const updater = frame.updater === true;
   const wifi = frame.wifi === true;
   const setupSsid =
     typeof frame.setupSsid === 'string' && frame.setupSsid.length <= 32 ? frame.setupSsid : null;
-  const now = new Date();
 
-  const fresh = await Device.findByIdAndUpdate(
-    device._id,
+  const fresh = await Device.findOneAndUpdate(
+    {
+      _id: device._id,
+      $or: [{ firmware: null }, { 'firmware.reportedAt': null }, { 'firmware.reportedAt': { $lte: receivedAt } }]
+    },
     {
       $set: {
-        firmware: { version, updater, wifi, reportedAt: now },
+        firmware: { version, updater, wifi, reportedAt: receivedAt },
         // Kept when a hello does not carry it, rather than wiped: it is what
         // the app needs when this doorbell is offline.
         ...(setupSsid && { setupSsid })
@@ -215,7 +235,7 @@ export async function onDeviceHello(device, frame) {
     },
     { new: true }
   );
-  if (!fresh) return;
+  if (!fresh) return false;
 
   const u = fresh.update;
   let result = fresh;
@@ -230,6 +250,7 @@ export async function onDeviceHello(device, frame) {
     console.log(`Update: ${fresh.deviceId} rolled back from ${u.version} to ${version}`);
   }
   announce(result);
+  return true;
 }
 
 /** The hour of the day at the doorbell, 0-23. */
@@ -289,12 +310,12 @@ export async function tick(now = new Date()) {
     announce(await setState(device, 'failed', { error }));
   }
 
-  // Tonight's updates, for doorbells that are online to receive one.
+  // Tonight's updates, for doorbells that are online to receive one. Asked
+  // of the database rather than of this process's sockets, so it covers
+  // doorbells on IoT Core too; offerUpdate checks each one again.
   const release = await latestRelease();
   if (!release) return;
-  const online = registry.updatableDeviceKeys();
-  if (online.length === 0) return;
-  const devices = await Device.find({ _id: { $in: online }, autoUpdate: true });
+  const devices = await Device.find({ connected: true, 'firmware.updater': true, autoUpdate: true });
   for (const device of devices) {
     if (dueTonight(device, release, now)) await offerUpdate(device, release);
   }
