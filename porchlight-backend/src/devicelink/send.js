@@ -1,25 +1,12 @@
 import { PublishCommand } from '@aws-sdk/client-iot-data-plane';
 import { iotData } from '../config/deviceLink.js';
-import * as registry from '../signaling/registry.js';
 
 /**
  * Everything the server says to a doorbell goes through toDevice - the
  * viewer cue, alert acknowledgements, updates, faces, wi-fi, and being
- * deleted. One function, so which way a message travels is decided once.
- *
- * Two ways, for as long as doorbells are moving from one to the other:
- *
- *   - A doorbell holding a WebSocket to this process is sent the frame on
- *     it, exactly as before.
- *   - Any other doorbell is published to on porchlight/<slug>/down/<type>
- *     through the IoT Data API: an HTTPS call, no connection of our own,
- *     and IoT Core delivers it to the doorbell's subscription.
- *
- * A reply goes back the way its message came without anyone choosing: a
- * frame from a socket is answered while that socket is registered here,
- * and a message from the inbox has no socket here to find.
- *
- * The JSON is the same either way - the frames the bridge already knows.
+ * deleted. Each is published on porchlight/<slug>/down/<type> through the
+ * IoT Data API: an HTTPS call, no connection of our own, and IoT Core
+ * delivers it to the doorbell's subscription.
  */
 
 /**
@@ -49,33 +36,21 @@ const COMMANDS = {
 };
 
 /**
- * Is the hardware there right now. A socket to this process says so for a
- * doorbell still on the WebSocket; for one on IoT Core, its connects and
- * disconnects (devicelink/presence.js) have kept `connected` true while it
- * is. Takes the Device as the caller holds it - so a fresh one.
+ * Is the hardware there right now: its connects and disconnects
+ * (devicelink/presence.js) keep `connected` true while it is. A `connected`
+ * that IoT Core did not set - one left over from the WebSocket - says
+ * nothing. Takes the Device as the caller holds it - so a fresh one.
  */
 export function isOnline(device) {
-  if (registry.isDeviceOnline(String(device._id))) return true;
   return device.presence?.via === 'iot' && device.connected === true;
 }
 
-function sendOnSocket(socket, message) {
-  if (socket.readyState !== socket.OPEN) return false;
-  try {
-    socket.send(JSON.stringify(message));
-    return true;
-  } catch {
-    // Died between the check and the write; its close handler cleans up.
-    return false;
-  }
-}
-
 /**
- * A list of people is one frame on the socket but can be ~170KB at the
- * limits, past MQTT's 128KB. On IoT Core it goes one person per message,
- * each saying which part of how many, and the bridge puts the list back
- * together by `part` - IoT Core does not promise to deliver them in order.
- * An empty list is still one part: it is how everyone is deleted.
+ * A list of people can be ~170KB at the limits, past MQTT's 128KB, so it
+ * goes one person per message, each saying which part of how many, and the
+ * bridge puts the list back together by `part` - IoT Core does not promise
+ * to deliver them in order. An empty list is still one part: it is how
+ * everyone is deleted.
  */
 function inParts({ revision, people }) {
   if (people.length === 0) return [{ type: 'faces-sync', revision, part: 1, parts: 1, people: [] }];
@@ -90,12 +65,9 @@ function inParts({ revision, people }) {
 
 /**
  * Sends one message to one doorbell. Never throws: `{ sent, reason }`, where
- * reason is 'offline' or 'error', as the callers already expected from the
- * socket.
+ * reason is 'offline' or 'error'.
  *
- * `sent` means it was handed over - written to the socket, or accepted by
- * IoT Core - not that the doorbell has read it. The same was always true of
- * the socket.
+ * `sent` means IoT Core accepted it, not that the doorbell has read it.
  *
  * `online: true` is for a caller that has just heard from the doorbell, so
  * knows better than a `connected` that its connect event may not have set
@@ -105,11 +77,6 @@ export async function toDevice(device, message, { online } = {}) {
   const rule = COMMANDS[message.type];
   // A programming error, not a delivery failure: every command needs a row.
   if (!rule) throw new Error(`toDevice: no delivery rule for "${message.type}"`);
-
-  const socket = registry.deviceSocket(String(device._id));
-  if (socket) {
-    return sendOnSocket(socket, message) ? { sent: true } : { sent: false, reason: 'offline' };
-  }
 
   if (!iotData || !device.deviceId) return { sent: false, reason: 'offline' };
   if (!rule.whenOffline && !(online ?? isOnline(device))) return { sent: false, reason: 'offline' };

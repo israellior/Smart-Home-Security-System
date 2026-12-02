@@ -49,13 +49,15 @@ flowchart LR
 
     subgraph AWS["AWS · eu-west-1"]
         API["API<br/>Node.js · Express<br/>REST + WebSocket"]
+        IOT["AWS IoT Core<br/>MQTT · SQS inbox"]
         S3[("Amazon S3<br/>clips · faces · OTA")]
     end
 
     DB[("MongoDB Atlas")]
     LK["LiveKit Cloud<br/>SFU"]
 
-    PI <-- "WebSocket<br/>alerts · commands" --> API
+    PI <-- "MQTT, X.509<br/>alerts · commands" --> IOT
+    IOT <-- "queue in · publish out" --> API
     APP <-- "REST · WebSocket · JWT" --> API
     API --> DB
     API -. "Web Push" .-> APP
@@ -83,7 +85,7 @@ flowchart LR
 | Layer | Technologies |
 |---|---|
 | Frontend | React, Vite, CSS Modules, Service Worker (PWA), Web Push, MediaPipe (in-browser face scan), LiveKit client |
-| Backend | Node.js, Express, MongoDB / Mongoose (10 models), WebSocket signaling, JWT, bcrypt |
+| Backend | Node.js, Express, MongoDB / Mongoose (10 models), AWS IoT Core (MQTT) and SQS for the doorbells, WebSocket signaling for the app, JWT, bcrypt |
 | Infrastructure | AWS (EC2, ECR, S3, CloudFront, ACM, SES, IAM, SSM, CloudWatch), Terraform, Docker, Caddy, Cloudflare (DNS), LiveKit Cloud |
 | CI/CD | GitHub Actions with OIDC, Dependabot |
 | Device | C++20, Python, GStreamer, TensorFlow Lite, Buildroot — see the [device repo](https://github.com/israellior/Smart-Home-Security-System-Device) |

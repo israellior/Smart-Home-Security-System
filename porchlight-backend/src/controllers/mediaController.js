@@ -6,7 +6,7 @@ import {
 } from '../config/media.js';
 import { User } from '../models/User.js';
 import { takeFloor, releaseFloor, whoIsTalking } from '../services/media/talkFloor.js';
-import { requestViewer, noteWatchIntent } from '../signaling/index.js';
+import { requestViewer } from '../signaling/index.js';
 import { isOnline } from '../devicelink/send.js';
 
 /**
@@ -35,11 +35,11 @@ function unavailable(res) {
  * No presence check on either of these, and that is deliberate - leave it
  * that way.
  *
- * The media script has no signaling socket to us and never did. A call can
- * be running, and reconnecting to LiveKit with a fresh token per attempt,
- * during a window where the daemon's socket is down and isDeviceOnline is
- * false. A presence check here would turn a recoverable wobble into a dead
- * call.
+ * The media script has no connection to us and never did. A call can be
+ * running, and reconnecting to LiveKit with a fresh token per attempt,
+ * during a window where the doorbell's MQTT connection is down and
+ * isOnline is false. A presence check here would turn a recoverable wobble
+ * into a dead call.
  *
  * Which also makes these the only device-authenticated traffic during a
  * reconnect, so they are where a clock problem shows up first: every token
@@ -92,23 +92,12 @@ export async function getViewerToken(req, res) {
   // may already be in the room, so a failure to deliver it is reported,
   // not thrown.
   const online = isOnline(device);
-  // Sent whether or not the doorbell is there: one on IoT Core that is
-  // away is held the cue for thirty seconds, and gets it if it is back by
-  // then - see devicelink/send.js.
+  // Sent whether or not the doorbell is there: one that is away is held
+  // the cue for thirty seconds, and gets it if it is back by then - see
+  // devicelink/send.js. A doorbell whose bridge is mid-backoff is typically
+  // back in a second or two, so the usual outcome is a call that starts on
+  // its own and a viewer who never learns anything went wrong.
   await requestViewer(device, req.userId);
-  if (!online) {
-    // And one still on the WebSocket has it held here instead, for the
-    // same thirty seconds, replayed when it says hello. This is the entry
-    // point that matters for it: the browser's own socket sends `watch`
-    // only when the live view is already open, whereas asking for a token
-    // is what the app does when somebody presses the button - including
-    // from a page whose socket is down.
-    //
-    // A doorbell whose bridge is mid-backoff is typically back in a second
-    // or two, so the usual outcome of this line is a call that starts on
-    // its own and a viewer who never learns anything went wrong.
-    noteWatchIntent(deviceKey, req.userId);
-  }
 
   return res.json({
     ...grant,
@@ -119,12 +108,12 @@ export async function getViewerToken(req, res) {
     // than assembled in the browser.
     //
     // `deviceOnline: true` is not a promise that a call will start.
-    // requestViewer reports whether the frame was written to a socket; it
-    // cannot report whether anything read it, and between a doorbell
-    // losing power and the heartbeat noticing there is up to thirty
-    // seconds in which that write succeeds into a socket with nobody on
-    // the other end. So the UI keys "live" on this participant appearing
-    // or a video track arriving - never on the token it already holds.
+    // requestViewer reports whether IoT Core took the cue; it cannot
+    // report whether anything read it, and between a doorbell losing power
+    // and IoT Core noticing (keepalive, up to 45 seconds) the cue is
+    // published to a doorbell that is not there. So the UI keys "live" on
+    // this participant appearing or a video track arriving - never on the
+    // token it already holds.
     publisherIdentity: publisherIdentity(device.deviceId),
     talkingUserId: whoIsTalking(deviceKey)
   });

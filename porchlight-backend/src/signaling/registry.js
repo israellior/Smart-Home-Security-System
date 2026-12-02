@@ -1,138 +1,65 @@
 /**
- * Who is currently connected, per doorbell.
+ * Who is watching, per doorbell: the browsers with a socket to this process.
  *
  * Keyed by Device._id rather than by the `porch-1` slug, because every
- * principal can resolve to a Device document but only paired hardware has
- * a slug. One key means one lookup and no second addressing scheme to
- * keep in step.
+ * browser resolves to a Device document but only paired hardware has a
+ * slug. One key means one lookup and no second addressing scheme to keep in
+ * step.
+ *
+ * Only browsers. The doorbells themselves connect through AWS IoT Core and
+ * have no socket here: what they say arrives through devicelink/inbox.js,
+ * and what is said to them leaves through devicelink/send.js.
  */
 
 // Close codes. 4000+ is the application-private range, so these never
 // collide with the protocol's own.
-export const CLOSE_REPLACED = 4001;
 export const CLOSE_UNAUTHORIZED = 4002;
 export const CLOSE_NO_HELLO = 4003;
 
 /**
  * "Not now, ask again." A standard code rather than a private one,
- * because its meaning is the opposite of CLOSE_UNAUTHORIZED's and that
- * distinction is load-bearing on the device.
- *
- * 4002 means *permanent* to a doorbell: it stops reconnecting for the
- * lifetime of the process, lights the fault LED, and waits for a human.
- * Correct for a re-minted credential - retrying would be a doorbell
- * hammering a server that will never say yes - and a site visit for
- * anything else. So every refusal that waiting could fix has to come
- * back as this one. See handleHello.
+ * because its meaning is the opposite of CLOSE_UNAUTHORIZED's: a browser
+ * reconnects on this one and not on that. See handleHello.
  */
 export const CLOSE_TRY_LATER = 1013;
 
 /**
- * THE ROLE TRAP.
- *
- * `webrtc-video.py` already signs in as 'pi', and the old LAN stub treats
- * any second 'pi' hello as a replacement - it closes the first socket. So
- * the daemon must NOT be a 'pi'. It gets its own role, and replacement is
- * scoped per role: a reconnecting daemon displaces only the previous
- * daemon.
- *
- * Give porchlightd 'pi' instead and every reconnect silently kicks the
- * media script off its socket, which presents as video that randomly
- * stops working rather than as an auth problem - so it would be debugged
- * in the wrong place entirely.
+ * "Not here." For a doorbell from before IoT Core that still says hello on
+ * this socket. Not 4002, which a doorbell takes as a dead credential - it
+ * stops for good and lights its fault pattern - when its credential is
+ * fine and only the way in has moved. Its bridge retries this one with
+ * backoff, harmlessly; none is left that would.
  */
-export const ROLE_DEVICE = 'device'; // porchlightd - alerts, viewer requests
-export const ROLE_PI = 'pi'; // webrtc-video.py - media only
-export const ROLE_BROWSER = 'browser'; // a person watching
+export const CLOSE_WRONG_WAY = 1008;
 
-// Exactly one socket per doorbell for each of these; a newcomer replaces
-// its predecessor. Browsers are a set - 1-5 of them is the normal case.
-const SINGLETON_ROLES = [ROLE_DEVICE, ROLE_PI];
+// The roles a doorbell's processes used to sign in with, to be refused with
+// CLOSE_WRONG_WAY: the daemon's bridge, and the media script long ago.
+export const HARDWARE_ROLES = ['device', 'pi'];
+export const ROLE_BROWSER = 'browser';
 
-const rooms = new Map();
+const rooms = new Map(); // deviceKey -> Set of browser sockets
 
-function room(deviceKey) {
-  let found = rooms.get(deviceKey);
-  if (!found) {
-    found = { [ROLE_DEVICE]: null, [ROLE_PI]: null, browsers: new Set() };
-    rooms.set(deviceKey, found);
+export function add(deviceKey, socket) {
+  let browsers = rooms.get(deviceKey);
+  if (!browsers) {
+    browsers = new Set();
+    rooms.set(deviceKey, browsers);
   }
-  return found;
+  browsers.add(socket);
 }
 
-/**
- * Registers a socket and returns the one it displaced, if any.
- *
- * The caller closes the loser rather than this doing it, so the registry
- * stays a data structure and the socket lifecycle stays in one place.
- */
-export function add(deviceKey, role, socket) {
-  const r = room(deviceKey);
-
-  if (SINGLETON_ROLES.includes(role)) {
-    const previous = r[role];
-    r[role] = socket;
-    // Identity check, not a truthiness one: a socket replacing itself
-    // would otherwise be told to close, killing the connection that just
-    // succeeded.
-    return previous && previous !== socket ? previous : null;
-  }
-
-  r.browsers.add(socket);
-  return null;
-}
-
-/**
- * Removes a socket, but only if it is still the registered one.
- *
- * The guard is what makes a replaced connection's late 'close' event
- * harmless. Without it, the sequence "daemon reconnects, old socket
- * closes a moment later" would clear the *new* socket from the registry,
- * and the doorbell would be connected but unaddressable - the kind of
- * fault that only appears under a flaky network, which is the only place
- * this code ever runs.
- */
-export function remove(deviceKey, role, socket) {
-  const r = rooms.get(deviceKey);
-  if (!r) return false;
-
-  let removed = false;
-  if (SINGLETON_ROLES.includes(role)) {
-    if (r[role] === socket) {
-      r[role] = null;
-      removed = true;
-    }
-  } else {
-    removed = r.browsers.delete(socket);
-  }
-
-  if (!r[ROLE_DEVICE] && !r[ROLE_PI] && r.browsers.size === 0) rooms.delete(deviceKey);
+/** Removes a socket; returns whether it was registered. */
+export function remove(deviceKey, socket) {
+  const browsers = rooms.get(deviceKey);
+  if (!browsers) return false;
+  const removed = browsers.delete(socket);
+  if (browsers.size === 0) rooms.delete(deviceKey);
   return removed;
 }
 
-export function deviceSocket(deviceKey) {
-  return rooms.get(deviceKey)?.[ROLE_DEVICE] || null;
-}
-
-/**
- * Both of the doorbell's own sockets - the daemon and the media script.
- *
- * For the one case that has to reach the hardware rather than address it:
- * a Device record being deleted. Deleting is the one refusal in this
- * system that genuinely is permanent, and hardware that is never told
- * goes on believing it is fine - every HTTP call 401s, the socket sits
- * open, and the LED stays dark. It has to be closed here so the device
- * sees its 4002 and shows the fault.
- */
-export function hardwareSockets(deviceKey) {
-  const r = rooms.get(deviceKey);
-  if (!r) return [];
-  return [r[ROLE_DEVICE], r[ROLE_PI]].filter(Boolean);
-}
-
 export function browserSockets(deviceKey) {
-  const r = rooms.get(deviceKey);
-  return r ? [...r.browsers] : [];
+  const browsers = rooms.get(deviceKey);
+  return browsers ? [...browsers] : [];
 }
 
 /**
@@ -143,33 +70,18 @@ export function browserSockets(deviceKey) {
  */
 export function browserSocketsOfUser(userId) {
   const found = [];
-  for (const r of rooms.values()) {
-    for (const socket of r.browsers) {
+  for (const browsers of rooms.values()) {
+    for (const socket of browsers) {
       if (socket.ctx && String(socket.ctx.userId) === String(userId)) found.push(socket);
     }
   }
   return found;
 }
 
-/**
- * Is the *hardware* on the other end of a socket to this process right now -
- * not the media script. Only half the answer while doorbells move to IoT
- * Core; devicelink/send.js isOnline is the whole of it.
- */
-export function isDeviceOnline(deviceKey) {
-  return Boolean(rooms.get(deviceKey)?.[ROLE_DEVICE]);
-}
-
 export function stats() {
   let browsers = 0;
-  let devices = 0;
-  let pis = 0;
-  for (const r of rooms.values()) {
-    browsers += r.browsers.size;
-    if (r[ROLE_DEVICE]) devices++;
-    if (r[ROLE_PI]) pis++;
-  }
-  return { rooms: rooms.size, devices, pis, browsers };
+  for (const room of rooms.values()) browsers += room.size;
+  return { rooms: rooms.size, browsers };
 }
 
 export function clear() {
