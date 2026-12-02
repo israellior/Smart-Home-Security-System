@@ -149,6 +149,15 @@ resource "aws_iam_role_policy" "api" {
           "${local.iot_arn}:cert/*",
           aws_iot_policy.doorbell.arn
         ]
+      },
+      {
+        # "Sign out everywhere" and deleting an account: the only two things
+        # the API does to a person's Cognito identities. Reading one needs
+        # nothing - GetUser takes the person's own access token.
+        Sid      = "EndUserSessions"
+        Effect   = "Allow"
+        Action   = ["cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminDeleteUser"]
+        Resource = aws_cognito_user_pool.users.arn
       }
     ]
   })

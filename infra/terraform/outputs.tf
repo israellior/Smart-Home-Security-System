@@ -26,6 +26,10 @@ output "github_variables" {
     WEB_BUCKET          = aws_s3_bucket.web.bucket
     WEB_DISTRIBUTION_ID = aws_cloudfront_distribution.web.id
     WEB_URL             = "https://${var.domain}"
+    # The app's sign-in (cognito.tf), built into the web app.
+    COGNITO_USER_POOL_ID = aws_cognito_user_pool.users.id
+    COGNITO_CLIENT_ID    = aws_cognito_user_pool_client.app.id
+    COGNITO_DOMAIN       = local.auth_host
   }
 }
 
