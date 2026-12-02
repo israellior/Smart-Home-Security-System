@@ -9,6 +9,12 @@ import { purgeDevice } from '../services/devices.js';
 import { sendPasswordResetEmail, sendPasswordChangedEmail } from '../services/accountEmails.js';
 import { consume, peek, forget } from '../utils/rateLimit.js';
 import { disconnectUser } from '../signaling/index.js';
+import { signOutIdentities, deleteIdentities } from '../services/identity.js';
+
+// Deleting an account on a Cognito session asks for a recent sign-in
+// rather than a password: someone who signs in with Google or a passkey
+// has none to give.
+const RECENT_SIGN_IN_MS = 10 * 60 * 1000;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -129,7 +135,9 @@ export async function login(req, res) {
   };
 
   const user = await User.findOne({ email: emailKey });
-  if (!user) return failed();
+  // Someone who arrived through Cognito has no password here - Cognito
+  // keeps it - and answers exactly like a wrong one.
+  if (!user || !user.passwordHash) return failed();
 
   const matches = await bcrypt.compare(password, user.passwordHash);
   if (!matches) return failed();
@@ -164,11 +172,22 @@ export async function me(req, res) {
  * Push subscriptions go too. Each one is a browser that will keep
  * showing this account's doorbell alerts without ever presenting a
  * token, so "everyone else is out" has to include them.
+ *
+ * Both kinds of session at once, while both exist: tokenVersion ends this
+ * server's own tokens, and signedOutAt ends Cognito's - immediately,
+ * whatever their own expiry, since the auth check refuses any whose
+ * sign-in came before it. Cognito is also told, so the refresh tokens
+ * stop working there; that part may fail without anyone staying in.
  */
 export async function signOutEverywhere(req, res) {
-  await User.updateOne({ _id: req.userId }, { $inc: { tokenVersion: 1 } });
+  const user = await User.findByIdAndUpdate(
+    req.userId,
+    { $inc: { tokenVersion: 1 }, $set: { signedOutAt: new Date() } },
+    { new: true, projection: { cognito: 1 } }
+  ).lean();
   await PushSubscription.deleteMany({ user: req.userId });
   disconnectUser(req.userId);
+  if (user) await signOutIdentities(user);
   return res.status(204).end();
 }
 
@@ -317,7 +336,11 @@ async function confirmPassword(req, res, password) {
     return null;
   }
 
-  if (typeof password !== 'string' || !(await bcrypt.compare(password, user.passwordHash))) {
+  if (
+    typeof password !== 'string' ||
+    !user.passwordHash ||
+    !(await bcrypt.compare(password, user.passwordHash))
+  ) {
     consume('login:email', user.email, LOGIN_LIMIT_PER_EMAIL);
     res.status(403).json({ error: 'That password is not right' });
     return null;
@@ -372,9 +395,29 @@ export async function changePassword(req, res) {
  * can try again rather than doorbells whose owner no longer exists.
  */
 export async function deleteAccount(req, res) {
-  const { password } = req.body || {};
-  const user = await confirmPassword(req, res, password);
-  if (!user) return undefined;
+  let user;
+  if (req.auth?.kind === 'cognito') {
+    // Proof it is really them, without a password: a sign-in moments ago.
+    // The app sends them through the sign-in page again otherwise.
+    if (Date.now() - req.auth.authTime.getTime() > RECENT_SIGN_IN_MS) {
+      return res.status(403).json({ error: 'Sign in again to delete your account', reauthenticate: true });
+    }
+    user = await User.findById(req.userId);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+  } else {
+    const { password } = req.body || {};
+    user = await confirmPassword(req, res, password);
+    if (!user) return undefined;
+  }
+
+  // Cognito first: an account deleted here but still there would come back,
+  // empty, at the next sign-in. If Cognito does not answer, nothing is gone.
+  try {
+    await deleteIdentities(user);
+  } catch (err) {
+    console.error(`Could not delete ${user._id}'s Cognito identities: ${err.name} ${err.message}`);
+    return res.status(503).json({ error: 'Your account could not be deleted right now. Try again in a minute.' });
+  }
 
   const owned = await Membership.find({ user: user._id, role: 'owner' }).populate('device');
   for (const membership of owned) {
