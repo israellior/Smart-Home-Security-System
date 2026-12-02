@@ -62,6 +62,20 @@ resource "aws_ssm_parameter" "iot_device_policy" {
   value = aws_iot_policy.doorbell.name
 }
 
+# Whose tokens the API accepts: Cognito's, from this pool and this app
+# client (cognito.tf). Both or neither - see the API's config.
+resource "aws_ssm_parameter" "cognito_user_pool_id" {
+  name  = "${local.param_prefix}/app/COGNITO_USER_POOL_ID"
+  type  = "String"
+  value = aws_cognito_user_pool.users.id
+}
+
+resource "aws_ssm_parameter" "cognito_client_id" {
+  name  = "${local.param_prefix}/app/COGNITO_CLIENT_ID"
+  type  = "String"
+  value = aws_cognito_user_pool_client.app.id
+}
+
 resource "aws_ssm_parameter" "api_domain" {
   name  = "${local.param_prefix}/proxy/API_DOMAIN"
   type  = "String"
