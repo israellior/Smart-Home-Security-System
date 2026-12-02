@@ -1,4 +1,4 @@
-import { Routes, Route, Outlet } from 'react-router-dom';
+import { Routes, Route, Outlet, Navigate } from 'react-router-dom';
 import { Header } from './components/Header';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { GuestRoute } from './components/GuestRoute';
@@ -12,9 +12,7 @@ import { Activity } from './pages/Activity';
 import { Settings } from './pages/Settings';
 import { Account } from './pages/Account';
 import { Login } from './pages/Login';
-import { Register } from './pages/Register';
-import { ForgotPassword } from './pages/ForgotPassword';
-import { ResetPassword } from './pages/ResetPassword';
+import { AuthCallback } from './pages/AuthCallback';
 import styles from './App.module.css';
 
 /**
@@ -43,14 +41,18 @@ function AppShell() {
 
 /**
  * Route table. The logged-out pages have no chrome of their own - they
- * share AuthLayout instead. /login, /register and /forgot-password sit
- * behind <GuestRoute>, which moves a signed-in visitor on. Everything
- * else sits behind <ProtectedRoute>, which redirects to /login if there's
- * no valid session.
+ * share AuthLayout instead. /login sits behind <GuestRoute>, which moves a
+ * signed-in visitor on. Everything else sits behind <ProtectedRoute>,
+ * which redirects to /login if there's no valid session.
  *
- *   /reset-password          the link from a reset email; outside both,
- *                            because it has to work whether or not this
- *                            browser is signed in
+ *   /login                   one button: Cognito's pages do signing in,
+ *                            creating an account and passwords
+ *   /auth/callback           where Cognito sends the browser back to;
+ *                            outside both, because it is where a session
+ *                            is still being made
+ *   /register, /forgot-password, /reset-password
+ *                            from before Cognito - old links and
+ *                            bookmarks land on /login
  *
  *   /                        the list of your doorbells
  *   /account                 you: name, password, alerts on this device, theme
@@ -72,10 +74,11 @@ export function App() {
     <Routes>
       <Route element={<GuestRoute />}>
         <Route path="/login" element={<Login />} />
-        <Route path="/register" element={<Register />} />
-        <Route path="/forgot-password" element={<ForgotPassword />} />
       </Route>
-      <Route path="/reset-password" element={<ResetPassword />} />
+      <Route path="/auth/callback" element={<AuthCallback />} />
+      <Route path="/register" element={<Navigate to="/login" replace />} />
+      <Route path="/forgot-password" element={<Navigate to="/login" replace />} />
+      <Route path="/reset-password" element={<Navigate to="/login" replace />} />
 
       <Route element={<ProtectedRoute />}>
         <Route element={<AppShell />}>

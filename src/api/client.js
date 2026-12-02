@@ -2,17 +2,43 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
 
 export const SESSION_ENDED = 'porchlight:session-ended';
 
+/**
+ * Where the session's current access token comes from (AuthContext sets
+ * it: Amplify's, refreshed before it runs out).
+ *
+ * The `token` every call below is given names the session, and stays the
+ * same for as long as it lasts - so the dozens of effects keyed on it do
+ * not all run again, and a live call is not cut off, each time Cognito
+ * replaces the access token, which is every hour. What is sent is that
+ * session's token as it is at the moment of sending.
+ */
+let currentToken = async () => null;
+
+export function setTokenSource(source) {
+  currentToken = source;
+}
+
 // `blob` sends a file as the body, typed as itself, instead of JSON - the
 // face photos, which the server takes as raw image/jpeg.
 async function request(path, { method = 'GET', body, blob, token } = {}) {
   const headers = { 'Content-Type': blob ? blob.type : 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  const payload = blob ?? (body ? JSON.stringify(body) : undefined);
+  const send = (bearer) =>
+    fetch(`${API_URL}${path}`, {
+      method,
+      headers: bearer ? { ...headers, Authorization: `Bearer ${bearer}` } : headers,
+      body: payload
+    });
 
-  const res = await fetch(`${API_URL}${path}`, {
-    method,
-    headers,
-    body: blob ?? (body ? JSON.stringify(body) : undefined)
-  });
+  const bearer = token ? (await currentToken().catch(() => null)) || token : null;
+  let res = await send(bearer);
+
+  // Ran out, or was replaced, between asking for it and using it: once
+  // more, with one refreshed on purpose. Only then is the session over.
+  if (res.status === 401 && token) {
+    const fresh = await currentToken({ forceRefresh: true }).catch(() => null);
+    if (fresh && fresh !== bearer) res = await send(fresh);
+  }
 
   // 204 No Content (delete, leave) has no body to parse.
   const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
@@ -35,6 +61,7 @@ async function request(path, { method = 'GET', body, blob, token } = {}) {
     // means "you're the owner, delete it instead". Throwing a bare
     // Error lost that distinction.
     err.status = res.status;
+    if (data.reauthenticate) err.reauthenticate = true;
     throw err;
   }
   return data;
@@ -45,22 +72,16 @@ async function request(path, { method = 'GET', body, blob, token } = {}) {
 // error handling only live in one place - a new page never needs to
 // know the API base URL or repeat the try/catch-and-parse dance.
 export const api = {
-  register: (payload) => request('/auth/register', { method: 'POST', body: payload }),
-  login: (payload) => request('/auth/login', { method: 'POST', body: payload }),
-  // Answers the same whether or not the address has an account.
-  forgotPassword: (email) =>
-    request('/auth/forgot-password', { method: 'POST', body: { email } }),
-  resetPassword: (payload) => request('/auth/reset-password', { method: 'POST', body: payload }),
+  // Signing in, signing up and passwords are Cognito's now (lib/auth.js).
+  // This server is told who you are by the token, and links you on the
+  // first request.
   me: (token) => request('/auth/me', { token }),
   signOutEverywhere: (token) =>
     request('/auth/sign-out-everywhere', { method: 'POST', token }),
-  // A wrong password on these two answers 403, never 401 - a 401 here
-  // would read as "session over" and sign this tab out (see request()).
   updateMe: (token, fields) => request('/auth/me', { method: 'PATCH', body: fields, token }),
-  changePassword: (token, payload) =>
-    request('/auth/change-password', { method: 'POST', body: payload, token }),
-  deleteAccount: (token, password) =>
-    request('/auth/me', { method: 'DELETE', body: { password }, token }),
+  // A sign-in too long ago answers 403 with `reauthenticate` - never 401,
+  // which would read as "session over" and sign this tab out.
+  deleteAccount: (token) => request('/auth/me', { method: 'DELETE', token }),
 
   // Web Push. The key is public and needs no login. A subscription is
   // this browser's, keyed on its endpoint; PUT again whenever it might

@@ -54,3 +54,11 @@
   color: var(--ink);
   text-decoration: underline;
 }
+
+/* A line under the one button, saying what is on the other side of it. */
+.note {
+  margin: 12px 0 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--muted);
+}

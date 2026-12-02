@@ -160,3 +160,51 @@
   border-radius: 8px;
   cursor: pointer;
 }
+
+/* Sign-in and security (SignInSecurity.jsx). */
+
+.keyList {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.keyList li + li {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding-top: 10px;
+}
+
+.keyName {
+  font-size: 15px;
+  margin: 0;
+}
+
+.afterButton {
+  margin-top: 8px;
+}
+
+.totpSetup {
+  margin-top: 14px;
+}
+
+.qr {
+  display: block;
+  width: 200px;
+  height: 200px;
+  margin: 4px 0 12px;
+  /* A QR code must be dark on light to scan, whatever the theme. */
+  background: #fff;
+  padding: 8px;
+  border-radius: 8px;
+}
+
+.secret {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.totpSetup .cancelBtn {
+  margin-top: 10px;
+}

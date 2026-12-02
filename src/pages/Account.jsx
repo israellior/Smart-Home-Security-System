@@ -5,11 +5,9 @@ import { useDevices } from '../context/DevicesContext';
 import { useTheme } from '../context/ThemeContext';
 import { PushSection } from '../components/PushSection';
 import { SegmentedControl } from '../components/SegmentedControl';
-import { Field, PasswordInput, Requirement } from '../components/AuthForm';
+import { SignInSecurity } from '../components/SignInSecurity';
 import settings from './Settings.module.css';
 import styles from './Account.module.css';
-
-const MIN_PASSWORD = 8;
 
 const THEME_OPTIONS = [
   { value: 'system', label: 'System' },
@@ -19,7 +17,7 @@ const THEME_OPTIONS = [
 
 /**
  * Everything about you rather than about one doorbell: your name, which
- * of your devices get alerts, how the app looks, your password, your
+ * of your devices get alerts, how the app looks, how you sign in, your
  * sessions - and deleting the account.
  *
  * Laid out in the same rhythm as a doorbell's Settings (Settings.module
@@ -58,7 +56,7 @@ export function Account() {
       <PushSection />
 
       <Appearance />
-      <Password />
+      <SignInSecurity />
       <Sessions />
       <DeleteAccount />
     </section>
@@ -139,77 +137,6 @@ function Appearance() {
   );
 }
 
-function Password() {
-  const { changePassword } = useAuth();
-  const [current, setCurrent] = useState('');
-  const [next, setNext] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState(null);
-
-  const ready = current.length > 0 && next.length >= MIN_PASSWORD;
-
-  const save = async (e) => {
-    e.preventDefault();
-    setBusy(true);
-    setMessage(null);
-    try {
-      await changePassword(current, next);
-      setCurrent('');
-      setNext('');
-      setMessage({ tone: 'ok', text: 'Password changed. Your other devices have been signed out.' });
-    } catch (err) {
-      setMessage({ tone: 'error', text: err.message });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <>
-      <p className={settings.sectionLabel}>Password</p>
-      <form className={`${settings.fieldGroup} ${styles.passwordForm}`} onSubmit={save}>
-        {/* Lets a password manager tie the new password to this account. */}
-        <input type="text" name="username" autoComplete="username" hidden readOnly />
-        <Field id="current-password" label="Current password">
-          <PasswordInput
-            id="current-password"
-            autoComplete="current-password"
-            required
-            value={current}
-            onChange={(e) => setCurrent(e.target.value)}
-          />
-        </Field>
-        <Field
-          id="new-password"
-          label="New password"
-          hint={
-            <Requirement id="new-password-rule" met={next.length >= MIN_PASSWORD}>
-              At least {MIN_PASSWORD} characters
-            </Requirement>
-          }
-        >
-          <PasswordInput
-            id="new-password"
-            describedBy="new-password-rule"
-            autoComplete="new-password"
-            minLength={MIN_PASSWORD}
-            required
-            value={next}
-            onChange={(e) => setNext(e.target.value)}
-          />
-        </Field>
-        <p className={settings.fieldHelp}>
-          Changing it signs out your other phones and computers. This one stays signed in.
-        </p>
-        <button type="submit" className={styles.button} disabled={!ready || busy}>
-          {busy ? 'Changing…' : 'Change password'}
-        </button>
-        <Message message={message} />
-      </form>
-    </>
-  );
-}
-
 /**
  * Leaving: this device, or every device. "Sign out everywhere" is the
  * answer to "someone else has my login" - every session, this one
@@ -284,36 +211,47 @@ function Sessions() {
 
 /**
  * Says exactly what goes, by name: the doorbells you own are deleted for
- * everyone they're shared with, clips included. Asks for the password
- * rather than a second click - this one cannot be undone at all.
+ * everyone they're shared with, clips included. Asks for a second click,
+ * and - since there may be no password to ask for - a sign-in from the
+ * last few minutes: an older one is sent through the sign-in page again,
+ * and comes back here with the confirmation open.
  */
 function DeleteAccount() {
-  const { deleteAccount } = useAuth();
+  const { deleteAccount, signInAgain } = useAuth();
   const { devices } = useDevices();
-  const [open, setOpen] = useState(false);
-  const [password, setPassword] = useState('');
+  const { search } = useLocation();
+  const [open, setOpen] = useState(() => new URLSearchParams(search).has('delete'));
+  const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
   const owned = devices.filter((d) => d.role === 'owner');
   const joined = devices.length - owned.length;
 
-  const confirm = async (e) => {
-    e.preventDefault();
+  const confirm = async () => {
     setBusy(true);
     setError(null);
     try {
-      await deleteAccount(password);
+      await deleteAccount();
       // Signed out on success; this page unmounts.
     } catch (err) {
-      setError(err.message);
+      if (err.reauthenticate) setStale(true);
+      else setError(err.message);
       setBusy(false);
     }
   };
 
+  const cancel = () => {
+    setOpen(false);
+    setStale(false);
+    setError(null);
+  };
+
   return (
     <>
-      <p className={settings.sectionLabel}>Delete account</p>
+      <p className={settings.sectionLabel} id="delete-account">
+        Delete account
+      </p>
       <div className={settings.fieldGroup}>
         <p className={styles.small}>
           Deletes your account and everything in it. This cannot be undone.
@@ -334,41 +272,41 @@ function DeleteAccount() {
           </p>
         )}
 
-        {open ? (
-          <form onSubmit={confirm} className={styles.passwordForm}>
-            <input type="text" name="username" autoComplete="username" hidden readOnly />
-            <Field id="delete-password" label="Enter your password to confirm">
-              <PasswordInput
-                id="delete-password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </Field>
-            {error && <p className={styles.error}>{error}</p>}
-            <div className={styles.confirmRow}>
-              <button className={styles.dangerBtn} type="submit" disabled={busy || !password}>
-                {busy ? 'Deleting…' : 'Delete my account'}
-              </button>
-              <button
-                className={styles.cancelBtn}
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setOpen(false);
-                  setPassword('');
-                  setError(null);
-                }}
-              >
-                Cancel
-              </button>
-            </div>
-          </form>
-        ) : (
+        {!open ? (
           <button className={styles.dangerBtn} type="button" onClick={() => setOpen(true)}>
             Delete account…
           </button>
+        ) : stale ? (
+          <>
+            <p className={styles.small}>
+              For your safety, deleting needs a sign-in from the last few minutes. Sign in again and
+              you'll come straight back here.
+            </p>
+            <div className={styles.confirmRow}>
+              <button
+                className={styles.dangerBtn}
+                type="button"
+                onClick={() => signInAgain('/account?delete=1#delete-account')}
+              >
+                Sign in again
+              </button>
+              <button className={styles.cancelBtn} type="button" onClick={cancel}>
+                Cancel
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            {error && <p className={styles.error}>{error}</p>}
+            <div className={styles.confirmRow}>
+              <button className={styles.dangerBtn} type="button" disabled={busy} onClick={confirm}>
+                {busy ? 'Deleting…' : 'Yes, delete my account'}
+              </button>
+              <button className={styles.cancelBtn} type="button" disabled={busy} onClick={cancel}>
+                Cancel
+              </button>
+            </div>
+          </>
         )}
       </div>
     </>

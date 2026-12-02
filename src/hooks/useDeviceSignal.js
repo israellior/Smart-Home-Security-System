@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { signalUrl, backoffDelay, CLOSE_UNAUTHORIZED } from '../api/signal';
+import { currentAccessToken } from '../lib/auth';
 
 /**
  * One live connection to one doorbell.
@@ -73,10 +74,18 @@ export function useDeviceSignal(token, deviceId) {
     let abandoned = false;
 
     function open() {
-      socket = new WebSocket(signalUrl());
+      const opened = new WebSocket(signalUrl());
+      socket = opened;
 
-      socket.onopen = () => {
-        socket.send(JSON.stringify({ type: 'hello', role: 'browser', deviceId, token }));
+      // The session's access token as it is now. The `token` this hook is
+      // given names the session and can be hours old - Cognito replaces the
+      // access token every hour, and a reconnect long after would otherwise
+      // say hello with one that ran out, and be refused for good.
+      opened.onopen = async () => {
+        const current = (await currentAccessToken().catch(() => null)) || token;
+        if (opened.readyState === WebSocket.OPEN) {
+          opened.send(JSON.stringify({ type: 'hello', role: 'browser', deviceId, token: current }));
+        }
       };
 
       socket.onmessage = (message) => {
