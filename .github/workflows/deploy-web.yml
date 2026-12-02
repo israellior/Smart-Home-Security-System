@@ -57,6 +57,12 @@ jobs:
           # Read by Vite at build time and baked into the bundle - the
           # browser never sees a variable.
           VITE_API_URL: ${{ vars.API_URL }}/api
+          # Signing in (src/lib/auth.js): the User Pool, the app client and
+          # the sign-in pages' domain - none of them a secret. From
+          # Terraform's github_variables output.
+          VITE_COGNITO_USER_POOL_ID: ${{ vars.COGNITO_USER_POOL_ID }}
+          VITE_COGNITO_CLIENT_ID: ${{ vars.COGNITO_CLIENT_ID }}
+          VITE_COGNITO_DOMAIN: ${{ vars.COGNITO_DOMAIN }}
         run: |
           npm ci
           npm run build

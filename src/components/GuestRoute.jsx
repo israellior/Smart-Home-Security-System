@@ -14,13 +14,11 @@ export function returnPath(state) {
 }
 
 /**
- * The mirror of ProtectedRoute, for /login, /register and
- * /forgot-password: once you are signed in they have nothing to offer,
- * so you go on to where you were headed.
+ * The mirror of ProtectedRoute, for /login: once you are signed in it has
+ * nothing to offer, so you go on to where you were headed.
  *
- * This is also what moves you on *after* logging in or registering - the
- * forms only change the auth state, and this reacts to it. One place
- * decides where a new session lands.
+ * A sign-in itself comes back through /auth/callback, which sends you on
+ * to where the trip to Cognito's pages began.
  *
  * A stored token that is still being checked shows the form rather than
  * a blank page: most of the time the token turns out to be stale, and

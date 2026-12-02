@@ -95,7 +95,11 @@ locals {
     "font-src https://fonts.gstatic.com",
     "img-src 'self' data: blob:",
     "media-src 'self' blob: ${local.storage_origin}",
-    "connect-src 'self' https://${local.api_host} wss://${local.api_host} https://*.livekit.cloud wss://*.livekit.cloud ${local.storage_origin}",
+    # Cognito: its token endpoint on auth.<domain> (the sign-in's code, and
+    # refreshing), and its API, for managing your own passkeys,
+    # authenticator app and password. Signing in itself is a navigation,
+    # which connect-src does not govern.
+    "connect-src 'self' https://${local.api_host} wss://${local.api_host} https://*.livekit.cloud wss://*.livekit.cloud ${local.storage_origin} https://${local.auth_host} https://cognito-idp.${var.region}.amazonaws.com",
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",
