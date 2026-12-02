@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import mongoose from 'mongoose';
 import { createApp } from './src/app.js';
 import { connectDB, ensureIndexes } from './src/config/db.js';
-import { attachSignaling, resetPresence } from './src/signaling/index.js';
+import { attachSignaling } from './src/signaling/index.js';
 import { checkClockSkew } from './src/config/media.js';
 import { startRetentionSweep } from './src/services/events/retention.js';
 import { startUpdateSchedule } from './src/services/updates/index.js';
@@ -17,10 +17,8 @@ async function main() {
   // enforces a rule that has no other enforcement, so serving traffic
   // without them is serving traffic with those rules switched off.
   await ensureIndexes();
-  // Also before the port opens: whatever the database last recorded, no
-  // WebSocket is connected to a process that has only just started. (A
-  // doorbell on IoT Core is connected to IoT Core, and keeps its state.)
-  await resetPresence();
+  // No presence reset here: doorbells are connected to IoT Core, not to
+  // this process, and a restart changes nothing about them.
 
   const app = createApp();
 
@@ -87,9 +85,8 @@ function shutdown(server, wss, signal) {
   // upgraded WebSockets included - has ended. Idle keep-alive sockets
   // are closed by Node itself (19+), so they cannot hold this open.
   server.close(async () => {
-    // After the sockets, not before: their close handlers write presence,
-    // and those writes need the connection still up. What they miss,
-    // resetPresence() on the next start sweeps up. The inbox likewise.
+    // After the sockets and the inbox, not before: both may still be
+    // writing, and those writes need the connection up.
     await inboxStopped;
     await mongoose.disconnect().catch(() => {});
     console.log('Shut down cleanly');

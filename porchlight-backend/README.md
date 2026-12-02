@@ -220,7 +220,7 @@ rather than opaque. Parsing scans left to right: base64url's alphabet includes
 
 - **provisioned** — a Pi was built for this doorbell and holds a credential.
 - **claimed** — at least one person has an owner Membership for it.
-- **connected** — a Pi is on the other end of a socket *right now*.
+- **connected** — IoT Core says the doorbell is connected *right now*.
 
 All three are independent. A doorbell can be provisioned, unclaimed and
 online, reporting alerts nobody is reading yet.
@@ -570,91 +570,96 @@ For local development, add `http://localhost:5173` to a dev bucket's origins,
 not the production one. Playback needs no rule: a `<video src>` is not a CORS
 request.
 
-## Signaling (`/signal`)
+## The doorbell's link (AWS IoT Core)
 
-A WebSocket sharing the API's port — one origin, one deployment, no second
-CORS story. It carries alerts **up** from the doorbell, viewer requests
-**down** to it, and new events **out** to anyone with the activity list open.
-It does not carry media; that is the SFU's job.
+Doorbells speak MQTT to AWS IoT Core, never to this process. They send on
+`porchlight/<deviceId>/up/<type>` and listen on
+`porchlight/<deviceId>/down/<type>`, with the JSON the WebSocket used to carry,
+and IoT Core's policy lets a certificate use its own doorbell's topics and
+nothing else.
 
-Every connection opens with a `hello` and is closed after ten seconds if it
-doesn't send one.
+- **In.** Two IoT rules put every `up/*` message and every connect and
+  disconnect event into the SQS queue `porchlight-device-inbox` (a dead-letter
+  queue after five tries), and `src/devicelink/inbox.js` long-polls it. What a
+  message means is decided in one place, `routeDeviceFrame` in
+  `src/signaling/index.js`.
+- **Out.** `toDevice` (`src/devicelink/send.js`) publishes at QoS 1 through
+  the IoT Data API, with an expiry per command, because the doorbell's session
+  holds messages while it is away: `viewer-requested` 30 s, `wifi-*` 60 s,
+  `update` and `faces-sync` ten minutes, `event-ack` and `removed` none.
+  `faces-sync` goes one person per message, since a whole list can pass MQTT's
+  128 KB.
+- **Certificates.** `POST /api/devices/:deviceId/iot-certificate`, with the
+  device credential and the doorbell's own signing request, answers
+  `{ certificate, endpoint }` - the key never leaves the doorbell. One live
+  certificate per doorbell, at most one every ten minutes (429 with
+  `Retry-After`), and deleting the doorbell or `mint-device --force` retires
+  it. `401` is permanent to a doorbell, so anything transient is a `503`.
+- **Config.** `DEVICE_INBOX_URL`, `IOT_DATA_ENDPOINT` and `IOT_DEVICE_POLICY`:
+  all three or none. Never point a development server at the production
+  queue - it would take the real doorbells' messages.
 
-| role | who | authenticates with |
-|---|---|---|
-| `device` | `porchlightd` | device credential |
-| `pi` | `webrtc-video.py` | device credential |
-| `browser` | a person watching | user JWT, membership checked **at connect** |
-
-### The role trap
-
-`webrtc-video.py` already signs in as `role: 'pi'`, and the device repo's LAN
-stub treats *any* second `pi` hello as a replacement — it closes the first
-socket. So `porchlightd` gets its own role, and replacement is scoped per
-role: a reconnecting daemon displaces only the previous daemon.
-
-Give the daemon `'pi'` instead and every reconnect silently kicks the media
-script off its socket. That presents as video randomly failing rather than as
-an auth problem, so it would be debugged in entirely the wrong place. There is
-a test named after this specifically.
-
-**`pi` currently has no client.** Once media moved to LiveKit, the media
-process stopped needing a socket here at all — it fetches two tokens over
-HTTP and talks to LiveKit directly, so the daemon's `device` socket is the
-only one a doorbell opens. The role is kept because the hazard returns the
-moment anything reopens a second socket, and a role that has to be
-reintroduced is a role whose reasoning has to be rediscovered.
-
-### Rule 3 on the socket, where it actually bites
+### Rule 3, where it actually bites
 
 Over HTTP a 500 was self-correcting. Here, `ok: false` makes the device
 **discard a real doorbell press forever**. So the handler sends:
 
 - `event-ack { ok: true }` — stored (or already stored, or upgraded)
 - `event-ack { ok: false }` — permanent: unknown kind, unparseable timestamp
-- **nothing at all** — transient: the database blipped, a deploy is mid-flight
+- **nothing at all** — transient: the database blipped, a deploy is mid-flight.
+  The inbox leaves the message to be tried again, and the doorbell sends the
+  alert again too; either way it is stored once.
 
 The ack echoes the kind that was **sent**, not the kind now stored. The device
 dedupes its own outbox by `(eventId, kind)`, so acknowledging a motion as
 "ring" because a later press upgraded the record would leave that motion
 looking unsent forever.
 
-The same distinction exists at connect time: a rejected credential closes with
-`4002`, a transient failure closes with `1013 Try again later`. A client that
-retries the first is a client in an infinite loop.
-
-This was tested against the real failure mode rather than a mock. A 40-event
-backlog flushed at once over the socket had **7 acknowledged and 33 dropped
-transiently — and zero rejected**. Three retry rounds later: 40 acknowledged,
-exactly 40 rows, no duplicates, kinds and sensor times intact. Silence is only
-correct because the device retries; confusing it with rejection would have
-lost 33 real events.
+This was tested against the real failure mode rather than a mock, on the
+WebSocket before IoT Core - the rule is the same. A 40-event backlog flushed
+at once had **7 acknowledged and 33 dropped transiently — and zero rejected**.
+Three retry rounds later: 40 acknowledged, exactly 40 rows, no duplicates,
+kinds and sensor times intact. Silence is only correct because the device
+retries; confusing it with rejection would have lost 33 real events.
 
 ### Presence
 
-`Device.connected` is finally written, and it means *right now*. Ping/pong
-every 30s is what makes that true — a doorbell that loses power never closes
-its socket, it just stops answering, and without heartbeats the app would show
-"Connected and watching" forever.
+`Device.connected` comes from IoT Core's connect and disconnect events
+(`src/devicelink/presence.js`), and it means *right now*: the doorbell's
+keepalive is 30 s, so one that loses power shows offline within 45 s. A
+restart of this process changes nothing - the doorbells are connected to IoT
+Core, not to it.
 
-Two subtleties, both load-bearing:
+The events are not tidy: they arrive out of order and twice. Within half an
+hour of each other the connection's `versionNumber` orders them, and on the
+same version the disconnect wins; further apart, time does, because the
+counter resets after an hour away. A disconnect waits five seconds before it
+applies, so a doorbell that reconnects at once never flaps the app.
 
-- **A restart resets every `connected` flag.** Whatever the database last
-  recorded, nothing is connected to a process that just started. (This assumes
-  one app server; with two, presence would need keying per instance, or one
-  booting would wipe the other's live connections.)
-- **A displaced socket's close does not mark the device offline.** The old
-  socket's `close` arrives *after* the new one registered, so the registry
-  only clears an entry that is still its own. Without that guard a reconnect
-  would report as a disconnect and flap the UI.
+## Signaling (`/signal`)
+
+A WebSocket sharing the API's port — one origin, one deployment, no second
+CORS story — for the app. It carries new events, clips, presence, the Wi-Fi
+signal and who is talking or recording **out** to anyone with a doorbell open,
+and a viewer's `watch` **in**. It does not carry media; that is the SFU's job.
+
+Every connection opens with a `hello` — `{ role: 'browser', deviceId, token }`
+— and is closed after ten seconds if it doesn't send one. The JWT and the
+membership are checked **at connect**. A refusal closes with `4002`, which the
+app does not reconnect on; a transient failure with `1013 Try again later`,
+which it does. A doorbell's hello from before IoT Core (`role` `device` or
+`pi`) closes with `1008` — not `4002`, which an old bridge would take as a dead
+credential and stop for good.
+
+Ping/pong every 30 s clears a phone that vanished without closing its socket.
 
 ### Wi-Fi signal
 
 The doorbell's bridge sends `{ type: 'link', rssi }` (dBm, or `null` for not
-on Wi-Fi) after every hello and then whenever it moves by 3 dB, sampled every
-30s. It is held in memory beside presence, forwarded to every browser on that
-doorbell as the same frame and included in a browser's `hello-ok`, and
-forgotten when the device's socket goes. Reports less than 5s apart are
+on Wi-Fi) after it connects and then whenever it moves by 3 dB, sampled every
+30s. It is held in memory, forwarded to every browser on that doorbell as
+the same frame and included in a browser's `hello-ok`, and forgotten when
+the doorbell disconnects. Reports less than 5s apart are
 dropped, because each one fans out. The contract is in the device repo's
 `docs/server-brief.md`.
 

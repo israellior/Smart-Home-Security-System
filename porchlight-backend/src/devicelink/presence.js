@@ -44,7 +44,8 @@ export async function applyPresence(device, { connected, version, at }) {
     $lte: new Date(at.getTime() + RESET_GAP_MS)
   };
   const newer = [
-    // Nothing from IoT Core yet - never connected, or last on the WebSocket.
+    // Nothing from IoT Core yet: never connected (or last seen on the
+    // WebSocket, before IoT Core).
     { 'presence.via': { $ne: 'iot' } },
     // What is stored is from long before this.
     { 'presence.at': { $lt: near.$gte } },
