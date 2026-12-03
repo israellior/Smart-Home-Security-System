@@ -1,5 +1,8 @@
 # ---------------------------------------------------------------------
-# Account email (password resets) through Amazon SES, from no-reply@<domain>.
+# The domain's sending identity in Amazon SES, for no-reply@<domain>.
+# Nothing sends through it yet: sign-in emails are Cognito's, from
+# Cognito's own sender while SES is in the sandbox (cognito.tf). It is
+# kept, verified, for Cognito to send from once SES leaves the sandbox.
 #
 # What makes it land in an inbox rather than spam is that the domain
 # vouches for SES three ways, all published here in Cloudflare:
@@ -14,12 +17,11 @@
 #
 # A new account is in the SES sandbox and can only send to addresses it
 # has verified. Getting out is a request made once, by hand - see
-# infra/README.md, "Account email".
+# infra/README.md, "Sign-in email".
 # ---------------------------------------------------------------------
 
 locals {
   mail_from_domain = "mail.${var.domain}"
-  email_from       = "Porchlight <no-reply@${var.domain}>"
 }
 
 resource "aws_sesv2_email_identity" "domain" {
@@ -81,10 +83,4 @@ resource "cloudflare_dns_record" "dmarc" {
   content = "\"v=DMARC1; p=none\""
   ttl     = 1800
   proxied = false
-}
-
-resource "aws_ssm_parameter" "email_from" {
-  name  = "${local.param_prefix}/app/EMAIL_FROM"
-  type  = "String"
-  value = local.email_from
 }
