@@ -130,7 +130,6 @@ Create a database user, and build the connection string with
 
 ```bash
 infra/scripts/put-secret.sh MONGODB_URI
-infra/scripts/put-secret.sh JWT_SECRET --generate
 infra/scripts/put-secret.sh CLAIM_CODE_PEPPER --generate   # once, ever - see below
 infra/scripts/put-secret.sh LIVEKIT_URL
 infra/scripts/put-secret.sh LIVEKIT_API_KEY

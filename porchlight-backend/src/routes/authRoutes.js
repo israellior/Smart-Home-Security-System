@@ -1,25 +1,12 @@
 import { Router } from 'express';
-import {
-  register,
-  login,
-  me,
-  signOutEverywhere,
-  forgotPassword,
-  resetPassword,
-  updateMe,
-  changePassword,
-  deleteAccount
-} from '../controllers/authController.js';
+import { me, signOutEverywhere, updateMe, deleteAccount } from '../controllers/authController.js';
 import { requireAuth } from '../middleware/auth.js';
 
+// Signing in, creating an account and passwords are Amazon Cognito's - its
+// pages at auth.porchl.stream - so there is no /login or /register here.
 export const authRoutes = Router();
 
-authRoutes.post('/register', register);
-authRoutes.post('/login', login);
-authRoutes.post('/forgot-password', forgotPassword);
-authRoutes.post('/reset-password', resetPassword);
 authRoutes.get('/me', requireAuth, me);
 authRoutes.patch('/me', requireAuth, updateMe);
 authRoutes.delete('/me', requireAuth, deleteAccount);
-authRoutes.post('/change-password', requireAuth, changePassword);
 authRoutes.post('/sign-out-everywhere', requireAuth, signOutEverywhere);

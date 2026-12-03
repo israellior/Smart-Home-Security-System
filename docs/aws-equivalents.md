@@ -25,7 +25,7 @@ Written 2026-11-29.
 | **EC2 t4g.small** | The single server that runs both containers in Docker Compose. | ✅ Already AWS. The managed option would be **ECS on Fargate**. To run more than one copy, you'd first have to move the WebSocket registry and the talk/record turns out of process memory. |
 | **Caddy 2** | Terminates TLS with Let's Encrypt certificates and forwards traffic to the API, including WebSockets. | **Application Load Balancer** with **ACM** certificates. An ALB handles WebSockets, and ACM replaces Let's Encrypt. |
 | **Porchlight API** | Node.js/Express: the REST API, the WebSocket signaling, accounts, devices, events, issuing LiveKit tokens, Web Push and presigned URLs. | ✅ Already on AWS. If you wanted managed pieces: **Amazon Cognito** instead of the self-built JWT/bcrypt auth, and **API Gateway WebSocket APIs** instead of `/signal`. |
-| **Amazon SES** | Sends account emails (password reset). | ✅ AWS |
+| **Amazon SES** | Sent the account emails (password reset) until Cognito took accounts over; the domain identity stays for Cognito's emails once SES leaves its sandbox. | ✅ AWS |
 
 ## The user's phone or browser
 

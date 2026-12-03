@@ -63,15 +63,15 @@ const PEPPER = process.env.CLAIM_CODE_PEPPER || '';
 export const claimCodeConfigured = PEPPER.length >= 16;
 
 /**
- * Deliberately not a silent fallback to JWT_SECRET or to an unkeyed
+ * Deliberately not a silent fallback to another secret or to an unkeyed
  * digest. A fallback would mean the codes minted on a box with the
  * variable missing hash differently from the ones minted with it - so
  * stickers would stop working depending on which machine ran the mint,
  * and nothing would say why. Loud and absent beats quiet and wrong.
  *
  * Rotating CLAIM_CODE_PEPPER invalidates every unclaimed sticker in
- * existence. It is not a routine rotation, and unlike JWT_SECRET it has
- * no reason to be one - nothing here expires.
+ * existence. It is not a routine rotation, and unlike a session-signing
+ * key it has no reason to be one - nothing here expires.
  */
 export function hashClaimCode(code) {
   if (!claimCodeConfigured) {

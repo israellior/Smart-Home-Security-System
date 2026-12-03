@@ -3,23 +3,10 @@ import { EyeIcon, EyeOffIcon, AlertIcon, CheckIcon } from './Icons';
 import styles from './AuthForm.module.css';
 
 /**
- * The parts the logged-out forms are built from, so the four of them
- * cannot drift apart: a field, a password field, the submit button, and
- * the error above them.
+ * The parts the sign-in pages and the password form are built from, so
+ * they cannot drift apart: a field, a password field, the submit button,
+ * and the error above them.
  */
-
-/**
- * What a failed auth request should say. The server's own message when
- * there is one - it is written for people already ("Incorrect email or
- * password") - and something human when there is none: a fetch that
- * never reached the server throws "Failed to fetch", which is the
- * browser talking, not us.
- */
-export function authErrorMessage(err) {
-  if (!err?.status) return "Can't reach Porchlight right now. Check your connection and try again.";
-  if (err.status >= 500) return 'Something went wrong on our side. Please try again in a moment.';
-  return err.message;
-}
 
 export function FormError({ children }) {
   if (!children) return null;
@@ -44,10 +31,6 @@ export function Field({ id, label, aside, hint, children }) {
       {hint}
     </div>
   );
-}
-
-export function TextInput(props) {
-  return <input className={styles.input} {...props} />;
 }
 
 /**

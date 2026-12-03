@@ -78,9 +78,8 @@ export function consume(name, key, { limit, windowMs }) {
 /**
  * Asks whether `name`/`key` is already over its limit, without charging
  * for asking. For callers that only charge failures but must still turn
- * a caller away *before* doing the expensive check - login, where the
- * check is a bcrypt compare and refusing after it would hand a guesser
- * the CPU anyway.
+ * a caller away *before* doing the expensive check - refusing after it
+ * would hand a guesser the CPU anyway.
  */
 export function peek(name, key, { limit }) {
   const entry = buckets.get(name)?.get(key);
