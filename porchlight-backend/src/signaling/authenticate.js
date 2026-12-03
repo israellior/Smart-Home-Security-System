@@ -30,8 +30,8 @@ import { Membership } from '../models/Membership.js';
 export async function authenticate({ deviceId, token }) {
   if (typeof token !== 'string' || !token) return { error: 'A token is required' };
 
-  // The same check requireAuth makes, tokenVersion included, so a token
-  // revoked by "sign out everywhere" cannot open a socket either. A
+  // The same check requireAuth makes, signedOutAt included, so a session
+  // ended by "sign out everywhere" cannot open a socket either. A
   // database error throws, which the caller treats as transient.
   const userId = await verifyUserToken(token);
   if (!userId) return { error: 'Invalid or expired token' };

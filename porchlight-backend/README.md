@@ -1,9 +1,10 @@
 # Porchlight API
 
-Express + MongoDB (Mongoose) + JWT backend for the Porchlight frontend.
-Replaces the old localStorage-only settings with a real account system:
-register/login, and each user's doorbell settings and activity events
-live in a database instead of the browser.
+Express + MongoDB (Mongoose) backend for the Porchlight frontend, with
+accounts in Amazon Cognito: people sign in on Cognito's own pages (a
+password, a passkey or Google), and every request here carries Cognito's
+access token. Each user's doorbells, settings and activity events live in
+the database here.
 
 ## Setup
 
@@ -23,13 +24,8 @@ live in a database instead of the browser.
 
 **2. Configure environment variables.** Copy `.env.example` to `.env`
 and fill in `MONGODB_URI` with whichever connection string you got
-above. Generate a `JWT_SECRET` with:
-
-```
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-```
-
-and paste the output in as `JWT_SECRET`.
+above, and `COGNITO_USER_POOL_ID` and `COGNITO_CLIENT_ID` from Terraform's
+`github_variables` output - without them nobody can sign in.
 
 **3. Install and run:**
 
@@ -53,16 +49,18 @@ list.
 ## API overview
 
 All routes are prefixed with `/api`. Routes marked (auth) require an
-`Authorization: Bearer <token>` header with the JWT returned by
-register/login.
+`Authorization: Bearer <token>` header with a Cognito access token - the app
+gets one by signing in on Cognito's pages, so there is no register or login
+route here. The first request of a new Cognito identity links it to a user
+by verified email (`services/identity.js`).
 
 | Method | Path                          | Description                        |
 |--------|-------------------------------|-------------------------------------|
 | GET    | `/health`                     | Liveness check                      |
-| POST   | `/auth/register`              | `{ name, email, password }` → token. 10 per IP per hour |
-| POST   | `/auth/login`                 | `{ email, password }` → token. 10 failures per email / 30 per IP per 15 min, then 429 |
 | GET    | `/auth/me`             (auth) | Current user                        |
-| POST   | `/auth/sign-out-everywhere` (auth) | Bumps the user's `tokenVersion`: every token they hold, this one included, stops verifying; their open sockets close with 4002 |
+| PATCH  | `/auth/me`             (auth) | `{ name }` - what others see        |
+| DELETE | `/auth/me`             (auth) | Delete the account, at Cognito first. Needs a sign-in in the last 10 minutes, else 403 `reauthenticate` |
+| POST   | `/auth/sign-out-everywhere` (auth) | Sets `signedOutAt`: every session, this one included, ends at once; Cognito's refresh tokens are revoked and open sockets close with 4002 |
 | GET    | `/devices`              (auth)| Devices you're a member of, each with your `role` |
 | POST   | `/devices`              (auth)| Create a device — you become its owner |
 | POST   | `/devices/join`         (auth)| `{ shareCode }` → join a device. **First joiner becomes its owner** |
@@ -91,14 +89,14 @@ register/login.
 | GET    | `/releases/latest`          (auth) | The release doorbells are being brought to: `{ version, notes, publishedAt }` |
 | POST   | `/releases`         (release token) | `{ version, notes, bytes, sha256 }` → a PUT grant for the bundle |
 | POST   | `/releases/:version/publish` (release token) | Bundle uploaded and the right size → offered to every doorbell |
-| GET    | `/devices/:deviceId/self` (device) | What the Pi can see about itself. Device credential, not a JWT |
+| GET    | `/devices/:deviceId/self` (device) | What the Pi can see about itself. Device credential, not a user's token |
 | POST   | `/devices/:deviceId/media-token/publisher` (device) | Camera + mic up, cannot subscribe |
 | POST   | `/devices/:deviceId/media-token/listener` (device) | Subscribe only, publishes nothing |
 | POST   | `/clips/:eventId/upload-url` (device) | `{ bytes }` → a short-lived PUT grant for exactly that many bytes |
 | POST   | `/clips/:eventId/confirm`   (device) | `{ kind, at, durationMs, partial, bytes }` → 204 |
 
 Routes marked **(device)** authenticate with a *device credential*
-(`Authorization: Bearer pl_porch-1_…`), not a user JWT. The two are separate
+(`Authorization: Bearer pl_porch-1_…`), not a user's Cognito token. The two are separate
 principals and neither is accepted where the other is expected.
 
 **Every route authenticates.** There is no enrolment endpoint and no
@@ -200,15 +198,15 @@ code: the watermark already said the right thing.
 ### Secrets are stored hashed and shown once
 
 Only hashes are persisted, and the schema's `toJSON` strips `credentialHash`
-on every path out, the same way `User` strips `passwordHash`. There is no
+on every path out, the same way `User` strips its Cognito identities. There is no
 endpoint that reads a credential back — not for the owner, not for the device.
 
 **SHA-256, not bcrypt**, for device secrets. bcrypt is slow to make guessing a
 *human-chosen* password expensive; a device credential is 32 bytes from the
 CSPRNG, where there is no dictionary and stretching buys nothing. The slowness
 would cost ~100ms on every media-token mint, clip upload and socket reconnect
-in the fleet. Passwords keep bcryptjs — the rule is about the secret's
-entropy, not the collection.
+in the fleet. People's passwords are Cognito's, hashed there — the rule is
+about the secret's entropy, not about who keeps it.
 
 **The deviceId rides inside the credential** (`pl_<deviceId>_<secret>`), so
 authenticating is one indexed lookup plus one hash rather than a comparison
@@ -644,8 +642,8 @@ signal and who is talking or recording **out** to anyone with a doorbell open,
 and a viewer's `watch` **in**. It does not carry media; that is the SFU's job.
 
 Every connection opens with a `hello` — `{ role: 'browser', deviceId, token }`
-— and is closed after ten seconds if it doesn't send one. The JWT and the
-membership are checked **at connect**. A refusal closes with `4002`, which the
+— and is closed after ten seconds if it doesn't send one. The access token and
+the membership are checked **at connect**. A refusal closes with `4002`, which the
 app does not reconnect on; a transient failure with `1013 Try again later`,
 which it does. A doorbell's hello from before IoT Core (`role` `device` or
 `pi`) closes with `1008` — not `4002`, which an old bridge would take as a dead
@@ -857,7 +855,7 @@ identity and provisioning" and "Events: the device's contract" above.
 The gap is closed. Real hardware connects to `/signal` with its own
 credential, reports events there, and is acknowledged per the contract — see
 "Signaling" above. `POST /devices/:deviceId/events` still requires a user's
-JWT and stays that way deliberately: it is the app's path and the one tests
+token and stays that way deliberately: it is the app's path and the one tests
 use, and it runs through the same `ingestEvent`, so the two transports cannot
 disagree about a rule.
 
@@ -873,7 +871,9 @@ src/
   signaling/                 - the WebSocket: registry, hello auth, frames
   config/db.js               - Mongoose connection + ensureIndexes
   models/                    - User, Device, Event, Membership, ... schemas
-  middleware/auth.js         - JWT verification (requireAuth)      -> a user
+  middleware/auth.js         - Cognito access tokens (requireAuth) -> a user
+  config/cognito.js          - the User Pool, its client, the token verifier
+  services/identity.js       - a Cognito identity -> its user here, by verified email
   middleware/deviceAuth.js   - device credentials (requireDevice)  -> a Pi
   middleware/deviceAccess.js - "may this user touch this device?"
   controllers/               - request handlers, one file per resource
@@ -890,33 +890,31 @@ scripts/migrate-*.mjs        - one-off migrations, all --dry-run capable
 
 ## Notes on choices made here
 
-- **bcryptjs instead of bcrypt** - pure JavaScript, no native compiler
-  toolchain needed. Slightly slower, but avoids "node-gyp" build
-  headaches that native bcrypt sometimes hits on Windows.
 - **express-async-errors** - Express 4 doesn't automatically catch
   a rejected promise thrown inside an `async` route handler; without
   this package, a database error would crash the whole process instead
   of returning a 500. It's imported once in `app.js` and after that
   every controller can just be a plain `async function` with no
   try/catch boilerplate.
-- **Same error message for "no such user" and "wrong password"** on
-  login - returning different messages would let someone probe which
-  emails have accounts (a real security consideration, not just
-  paranoia). The same reasoning is why a device you're not a member of
-  returns 404 rather than 403: 403 would confirm the id is real.
+- **A device you're not a member of returns 404 rather than 403** -
+  403 would confirm the id is real, and different answers would let
+  someone probe which ids exist. (Cognito's sign-in pages do the same for
+  accounts: "no such user" and "wrong password" look alike.)
   Owner-only actions *do* return 403, because there the caller can
   already see the device - there's nothing left to hide, only a
   permission to deny.
 - **Schema-level `toJSON` transforms** on every model strip `__v`, and
-  `passwordHash` on User. Doing it in the schema rather than per
+  the Cognito identities on User. Doing it in the schema rather than per
   response means it holds no matter how a document reaches the client -
   including through `.populate('user')`, which the members list uses and
   which would otherwise hand back a full user document.
-- **JWTs in `localStorage`, not an httpOnly cookie.** The usual advice
-  is the cookie, which protects the token from XSS exfiltration. This
-  app has close to no XSS surface (React escapes by default, no
-  `dangerouslySetInnerHTML`, three runtime dependencies, no third-party
-  scripts), and its realistic threat is a shared or stolen laptop -
+- **Tokens in `localStorage` (Amplify keeps them there), not an httpOnly
+  cookie.** The usual advice is the cookie, which protects the token from
+  XSS exfiltration. This app has close to no XSS surface (React escapes by
+  default, no `dangerouslySetInnerHTML`, a strict CSP of our own scripts
+  only, no third-party scripts), the refresh token rotates on every use,
+  and "sign out everywhere" ends every session at once. Its realistic
+  threat is a shared or stolen laptop -
   which a cookie doesn't help with either, since it persists the same
   way. The cookie's cost is real: CORS credentials, CSRF handling, flags
   that differ dev vs prod, and logout becoming a server round-trip.

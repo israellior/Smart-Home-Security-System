@@ -54,8 +54,8 @@ export function normalizeDeviceId(value) {
  * 100ms added to every media-token mint, every clip upload and every
  * socket reconnect, on every doorbell in the fleet.
  *
- * User passwords keep bcryptjs (see models/User.js). The rule is about
- * the entropy of the secret, not about which collection it lives in.
+ * People's passwords are Amazon Cognito's, hashed there. The rule is
+ * about the entropy of the secret, not about who keeps it.
  */
 function sha256(value) {
   return createHash('sha256').update(String(value), 'utf8').digest('hex');

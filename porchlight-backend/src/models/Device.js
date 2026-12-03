@@ -280,8 +280,8 @@ export function deviceStatus(device) {
 // sub-document, an array - rather than relying on each controller to
 // remember. _id is kept deliberately: the frontend uses device._id.
 //
-// credentialHash is stripped here for the same reason User strips
-// passwordHash in its schema rather than in a controller: this holds no
+// credentialHash is stripped here for the same reason User strips its
+// Cognito identities in its schema rather than in a controller: this holds no
 // matter how a device document reaches a response, and a handler added
 // later cannot forget it. It is not useful to a client even hashed.
 deviceSchema.set('toJSON', {

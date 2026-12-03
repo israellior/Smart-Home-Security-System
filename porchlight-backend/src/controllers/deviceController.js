@@ -527,7 +527,7 @@ export async function deleteDevice(req, res) {
 export async function listMembers(req, res) {
   const memberships = await Membership.find({ device: req.device._id })
     // Projected to just the two display fields. The schema-level toJSON
-    // on User strips passwordHash regardless - this projection is the
+    // on User strips its Cognito identities regardless - this projection is the
     // first layer, that transform is the one that still holds if someone
     // later widens or drops it.
     .populate('user', 'name email')
