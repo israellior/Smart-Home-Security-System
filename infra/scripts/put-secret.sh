@@ -1,8 +1,8 @@
 #!/bin/bash
 # Stores one production secret in Parameter Store, where deploy.sh reads it.
 #
-#   infra/scripts/put-secret.sh MONGODB_URI            prompts; input is not echoed
-#   infra/scripts/put-secret.sh JWT_SECRET --generate  32 random bytes, hex
+#   infra/scripts/put-secret.sh MONGODB_URI                   prompts; input is not echoed
+#   infra/scripts/put-secret.sh CLAIM_CODE_PEPPER --generate  32 random bytes, hex
 #
 # Prompting rather than taking the value as an argument keeps it out of
 # your shell history. Takes effect on the next deploy (re-run the

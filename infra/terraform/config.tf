@@ -7,7 +7,7 @@
 # a value is `put-parameter` plus a redeploy - no image rebuild.
 #
 # Only the non-secret values are declared here. The secrets (MONGODB_URI,
-# JWT_SECRET, CLAIM_CODE_PEPPER, the LiveKit and R2 keys) are put by hand
+# CLAIM_CODE_PEPPER, the LiveKit and R2 keys) are put by hand
 # with infra/scripts/put-secret.sh, because anything Terraform creates is
 # written in plain text into its state file. deploy.sh refuses to release
 # while any required one is missing, and says which.
