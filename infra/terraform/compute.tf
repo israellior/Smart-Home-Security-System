@@ -20,8 +20,8 @@ resource "aws_instance" "api" {
   #
   # Hop limit 2 so the API container can reach it: Docker's bridge network
   # is one hop, and with a limit of 1 the token response dies on it. That
-  # is how the API sends email through SES on the instance role, with no
-  # key stored anywhere. Every container on the box can now get the role's
+  # is how the API reaches IoT Core, the device inbox, Cognito and S3 on
+  # the instance role, with no key stored anywhere. Every container on the box can now get the role's
   # credentials - which is two, the API and Caddy, both ours. Changing it
   # is in place; the instance is not replaced.
   metadata_options {
@@ -40,6 +40,12 @@ resource "aws_instance" "api" {
   credit_specification {
     cpu_credits = "standard"
   }
+
+  # Termination protection: a "Terminate" in the console, or a stray
+  # terminate-instances, is refused instead of taking production down.
+  # It refuses Terraform too - a deliberate rebuild lifts it first (see
+  # infra/README.md, "New AMI / rebuild server"). Changing it is in place.
+  disable_api_termination = true
 
   tags = { Name = "porchlight-api" }
 
