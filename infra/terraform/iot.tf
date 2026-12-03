@@ -52,6 +52,13 @@ resource "aws_iot_policy" "doorbell" {
         Action   = "iot:Receive"
         Resource = "${local.iot_arn}:topic/porchlight/$${iot:Connection.Thing.ThingName}/down/*"
       },
+      {
+        # Trade the certificate for an hour of the live-video role's
+        # credentials (video.tf), and for no other role.
+        Effect   = "Allow"
+        Action   = "iot:AssumeRoleWithCertificate"
+        Resource = aws_iot_role_alias.doorbell_video.arn
+      },
     ]
   })
 }
