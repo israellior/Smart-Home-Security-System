@@ -254,7 +254,7 @@ in `cognito.tf`, as `DEVELOPER` with the identity's ARN and `no-reply@`.
 | Logs | `aws logs tail /porchlight/prod --follow` (streams `api/<id>` and `caddy/<id>`) |
 | Shell | `aws ssm start-session --target <INSTANCE_ID>` |
 | Change a secret | `put-secret.sh NAME`, then redeploy. The container is recreated when its env changes. |
-| New AMI / rebuild server | `terraform apply -replace=aws_instance.api`. The IP, DNS and secrets stay; certificates are re-issued on first start. |
+| New AMI / rebuild server | The server has termination protection, so lift it first: `aws ec2 modify-instance-attribute --instance-id <id> --no-disable-api-termination`. Then `terraform apply -replace=aws_instance.api`; the new server gets the protection back. The IP, DNS and secrets stay; certificates are re-issued on first start. |
 
 A release that doesn't become healthy within 150 s is rolled back to the
 previous image automatically, and the workflow goes red with the failing
