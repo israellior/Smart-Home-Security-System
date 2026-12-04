@@ -143,13 +143,16 @@ resource "aws_iam_role_policy" "api" {
         # viewers, whose URLs the API signs (ConnectAsViewer) and whom it
         # joins to the doorbell's storage session. Only porchlight-*, the
         # names the API gives them. Never ConnectAsMaster or PutMedia: the
-        # API cannot be a doorbell.
+        # API cannot be a doorbell. Joining a viewer is checked against the
+        # stream too - DescribeStream and GetDataEndpoint, AWS's refusal says;
+        # PutMedia is checked only for whoever writes, which is the doorbell.
         Sid    = "DoorbellVideo"
         Effect = "Allow"
         Action = [
           "kinesisvideo:CreateSignalingChannel", "kinesisvideo:DescribeSignalingChannel",
           "kinesisvideo:DeleteSignalingChannel",
           "kinesisvideo:CreateStream", "kinesisvideo:DescribeStream", "kinesisvideo:DeleteStream",
+          "kinesisvideo:GetDataEndpoint",
           "kinesisvideo:DescribeMediaStorageConfiguration", "kinesisvideo:UpdateMediaStorageConfiguration",
           "kinesisvideo:GetSignalingChannelEndpoint", "kinesisvideo:GetIceServerConfig",
           "kinesisvideo:ConnectAsViewer", "kinesisvideo:JoinStorageSessionAsViewer"
