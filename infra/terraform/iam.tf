@@ -138,6 +138,28 @@ resource "aws_iam_role_policy" "api" {
         ]
       },
       {
+        # Live video (the API's config/video.js): each doorbell's KVS
+        # channel and stream, made, linked and deleted by the API; and its
+        # viewers, whose URLs the API signs (ConnectAsViewer) and whom it
+        # joins to the doorbell's storage session. Only porchlight-*, the
+        # names the API gives them. Never ConnectAsMaster or PutMedia: the
+        # API cannot be a doorbell.
+        Sid    = "DoorbellVideo"
+        Effect = "Allow"
+        Action = [
+          "kinesisvideo:CreateSignalingChannel", "kinesisvideo:DescribeSignalingChannel",
+          "kinesisvideo:DeleteSignalingChannel",
+          "kinesisvideo:CreateStream", "kinesisvideo:DescribeStream", "kinesisvideo:DeleteStream",
+          "kinesisvideo:DescribeMediaStorageConfiguration", "kinesisvideo:UpdateMediaStorageConfiguration",
+          "kinesisvideo:GetSignalingChannelEndpoint", "kinesisvideo:GetIceServerConfig",
+          "kinesisvideo:ConnectAsViewer", "kinesisvideo:JoinStorageSessionAsViewer"
+        ]
+        Resource = [
+          "${local.kvs_arn}:channel/porchlight-*/*",
+          "${local.kvs_arn}:stream/porchlight-*/*"
+        ]
+      },
+      {
         # "Sign out everywhere" and deleting an account: the only two things
         # the API does to a person's Cognito identities. Reading one needs
         # nothing - GetUser takes the person's own access token.

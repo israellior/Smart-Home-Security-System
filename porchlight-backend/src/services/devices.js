@@ -11,6 +11,8 @@ import {
 } from '../config/storage.js';
 import { disconnectHardware } from '../signaling/index.js';
 import { retireAll } from '../devicelink/certificates.js';
+import { deleteVideo } from '../config/video.js';
+import { sessions } from './media/calls.js';
 
 /**
  * Deletes a doorbell and everything that belongs to it, for everyone:
@@ -86,6 +88,18 @@ export async function purgeDevice(device) {
       await retireAll(device.deviceId, { deleteThing: true });
     } catch (err) {
       console.error(`Could not retire ${device.deviceId}'s IoT certificate:`, err.message);
+    }
+  }
+
+  // Its live calls, and the KVS channel and stream they ran on. Nobody is
+  // told the call ended - there is no doorbell left to tell, and its viewers'
+  // pictures stop with the channel. Best-effort, like the certificate.
+  sessions.forget(String(deviceId));
+  if (device.deviceId) {
+    try {
+      await deleteVideo(device.deviceId);
+    } catch (err) {
+      console.error(`Could not delete ${device.deviceId}'s KVS channel and stream: ${err.name} ${err.message}`);
     }
   }
 }

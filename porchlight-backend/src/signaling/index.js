@@ -1,5 +1,7 @@
 import { WebSocketServer } from 'ws';
 import { Device } from '../models/Device.js';
+import { Membership } from '../models/Membership.js';
+import { User } from '../models/User.js';
 import { ingestEvent, REJECTED } from '../services/events/ingestEvent.js';
 import {
   eventBus,
@@ -25,6 +27,15 @@ import { handleUpdateStatus } from '../services/updates/index.js';
 import { relayNetworks, relayStatus } from '../services/wifi.js';
 import { handleFacesStatus, visitorNames } from '../services/faces.js';
 import { toDevice, isOnline } from '../devicelink/send.js';
+import { isClientId } from '../config/video.js';
+import {
+  sessions,
+  usesKvs,
+  channelOf,
+  callsBus,
+  VIEWERS_CHANGED,
+  CALL_LIVE_CHANGED
+} from '../services/media/calls.js';
 import * as registry from './registry.js';
 import {
   HARDWARE_ROLES,
@@ -39,9 +50,10 @@ import {
  * The signaling socket: the app's live line to this server.
  *
  * It carries new events, clips, presence, the Wi-Fi signal and who is
- * talking or recording out to anyone with a doorbell open, and a viewer's
- * `watch` in. It does not carry media: that is the SFU's job, and this
- * server is never in that path.
+ * watching, talking or recording out to anyone with a doorbell open, and a
+ * KVS viewer's `watching` and `leave` in (services/media/calls.js). It does
+ * not carry media, nor the call's own signaling: that goes between the
+ * browser and AWS (or LiveKit), and this server is never in that path.
  *
  * Browsers only. The doorbells connect through AWS IoT Core: what they say
  * arrives through devicelink/inbox.js and is decided on by routeDeviceFrame
@@ -188,6 +200,19 @@ export async function requestViewer(device, peer) {
 export async function disconnectHardware(device, reason = 'Device removed') {
   await toDevice(device, { type: 'removed', reason });
   links.delete(String(device._id));
+}
+
+/**
+ * Someone removed from a doorbell: their sockets on it close, and their
+ * viewer sessions end, now. 4002, the code a browser does not reconnect on -
+ * its next hello would be refused anyway. A KVS picture they already have
+ * is AWS's, not ours to cut; it goes when the call does, or when they leave.
+ */
+export function disconnectMember(deviceKey, userId) {
+  sessions.endSessionsOf(deviceKey, userId);
+  for (const socket of registry.browserSockets(deviceKey)) {
+    if (String(socket.ctx?.userId) === String(userId)) socket.close(CLOSE_UNAUTHORIZED, 'Removed from this doorbell');
+  }
 }
 
 /**
@@ -338,6 +363,16 @@ export function attachSignaling(server) {
     }
   });
 
+  // Who is watching through KVS, once each - the names LiveKit's room used
+  // to hand every participant. And whether the doorbell's call is up, so a
+  // waiting screen can say which part it is waiting for.
+  callsBus.on(VIEWERS_CHANGED, ({ deviceKey, viewers }) => {
+    for (const socket of registry.browserSockets(deviceKey)) send(socket, { type: 'viewers', viewers });
+  });
+  callsBus.on(CALL_LIVE_CHANGED, ({ deviceKey, live }) => {
+    for (const socket of registry.browserSockets(deviceKey)) send(socket, { type: 'call-live', live });
+  });
+
   // Who is recording - pushed so everyone else's Rec button says so, and
   // frees up the moment they stop.
   recordingFloorBus.on(RECORDING_FLOOR_CHANGED, ({ deviceKey, recorder }) => {
@@ -412,15 +447,73 @@ async function handleHello(socket, frame) {
     // waits for its next change to be shown.
     recorder: whoIsRecording(deviceKey),
     talker: whoIsTalking(deviceKey),
+    viewers: sessions.viewersOf(deviceKey),
+    callLive: sessions.isLive(deviceKey),
     rssi: links.get(deviceKey)?.rssi ?? null,
     ssid: links.get(deviceKey)?.ssid ?? null
   });
 }
 
 async function routeFrame(socket, frame) {
+  if (frame.type === 'watching') return handleWatching(socket, frame);
+  if (frame.type === 'leave') return handleLeave(socket, frame);
   if (frame.type === 'watch') return handleWatch(socket);
   if (frame.type === 'ping') return void send(socket, { type: 'pong' });
   // Nothing else: a browser has no business inventing doorbell presses.
+}
+
+// How often one socket may ask to open again a session this process does
+// not know. Each costs lookups, and a browser renewing a session that ended
+// asks once and is told so.
+const ADOPT_EVERY_MS = 5_000;
+
+/**
+ * A KVS viewer's `watching { clientId, connected }`: its socket to the
+ * channel is open, and whether it has a picture. Sent every few seconds
+ * until it does, then every thirty. See viewerSessions.renew.
+ *
+ * A session this process does not know - it restarted since - is opened
+ * again under the same client ID, if the person is still a member, the
+ * doorbell is still on KVS, and there is room. Otherwise the browser is told
+ * `watch-ended`, and stops.
+ */
+async function handleWatching(socket, frame) {
+  const { deviceKey, userId } = socket.ctx;
+  const { clientId } = frame;
+  if (!isClientId(clientId)) return;
+  const connected = frame.connected === true;
+  if (sessions.renew(deviceKey, clientId, userId, socket, { connected })) return;
+
+  const now = Date.now();
+  if (socket.lastAdoptAt && now - socket.lastAdoptAt < ADOPT_EVERY_MS) return;
+  socket.lastAdoptAt = now;
+
+  let adopted = false;
+  try {
+    const [device, member] = await Promise.all([
+      Device.findById(deviceKey),
+      Membership.exists({ device: deviceKey, user: userId })
+    ]);
+    if (device && member && usesKvs(device)) {
+      const channelArn = await channelOf(device);
+      const me = await User.findById(userId, { name: 1 }).lean();
+      adopted = sessions.renew(deviceKey, clientId, userId, socket, {
+        connected,
+        device,
+        channelArn,
+        name: me?.name
+      });
+    }
+  } catch (err) {
+    console.error(`Could not take back a viewer session on ${deviceKey}:`, err.message);
+    return; // ours, and it may pass: the next renewal asks again
+  }
+  if (!adopted) send(socket, { type: 'watch-ended', clientId });
+}
+
+function handleLeave(socket, frame) {
+  const { deviceKey, userId } = socket.ctx;
+  if (isClientId(frame.clientId)) sessions.leave(deviceKey, frame.clientId, userId);
 }
 
 /**
@@ -450,9 +543,25 @@ export async function routeDeviceFrame(from, frame) {
       return handleUpdateStatus(from.device, frame, from.receivedAt);
     case 'faces-status':
       return handleFacesStatus(from.device, frame);
+    case 'call-status':
+      return handleCallStatus(from, frame);
     default:
       return;
   }
+}
+
+const CALL_STATES = new Set(['live', 'down', 'ended']);
+
+/**
+ * The doorbell's KVS call: `live` with the id of its storage session, `down`
+ * while it rejoins, `ended` when the call process has exited. It says `live`
+ * again in answer to every `viewer-requested` while it is, which is what
+ * lets a restarted server find out without waiting for a change.
+ */
+function handleCallStatus({ deviceKey }, frame) {
+  if (!CALL_STATES.has(frame.state)) return;
+  const session = typeof frame.session === 'string' && frame.session.length <= 64 ? frame.session : null;
+  sessions.doorbellStatus(deviceKey, { state: frame.state, session });
 }
 
 /**
@@ -496,6 +605,13 @@ async function handleWatch(socket) {
   const device = await Device.findById(deviceKey);
   if (!device) return;
 
+  // LiveKit's cue. On a KVS doorbell it would start the LiveKit script for
+  // a viewer who is not on LiveKit; no current app sends `watch` at all.
+  if (usesKvs(device)) {
+    send(socket, { type: 'watch-error', error: 'Open the live view again' });
+    return;
+  }
+
   // Sent either way - a doorbell that is back within thirty seconds still
   // gets it, and the call starts without the button being pressed again.
   await requestViewer(device, peerId);
@@ -518,6 +634,9 @@ function handleClose(socket) {
 
   const { deviceKey, userId } = ctx;
   const removed = registry.remove(deviceKey, socket);
+  // Its KVS sessions get a short grace rather than ending: this socket
+  // coming back must not cost a picture that never depended on it.
+  sessions.socketClosed(socket);
 
   // A viewer whose socket drops has stopped talking whether they said so
   // or not - closing the tab mid-sentence is the ordinary way a turn
