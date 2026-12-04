@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { signalUrl, backoffDelay, CLOSE_UNAUTHORIZED } from '../api/signal';
 import { currentAccessToken } from '../lib/auth';
 
@@ -47,6 +47,29 @@ export function useDeviceSignal(token, deviceId) {
   // finished learning them. Carries no list: whoever shows faces fetches it
   // again. A fresh object each time, so the same revision twice still counts.
   const [facesChanged, setFacesChanged] = useState(null);
+  // Who has a KVS live view of this doorbell open, `[{ userId, name }]`,
+  // once each, and whether its call is up - both from the server, which is
+  // the only one that knows. A LiveKit doorbell's viewers come from its room.
+  const [viewers, setViewers] = useState([]);
+  const [callLive, setCallLive] = useState(false);
+  // The server has no live-view session by this client id any more and
+  // will not open it again, `{ clientId, at }`.
+  const [watchEnded, setWatchEnded] = useState(null);
+  // Counts the socket's hellos: a live view says `watching` again at once on
+  // a new one, so its session is never left on the socket that closed.
+  const [epoch, setEpoch] = useState(0);
+
+  // The open socket, once its hello has been accepted - frames before that
+  // are dropped by the server.
+  const ready = useRef(null);
+
+  /** A frame to the server, if the socket is up. False if it was not sent. */
+  const send = useCallback((frame) => {
+    const socket = ready.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+    socket.send(JSON.stringify(frame));
+    return true;
+  }, []);
 
   useEffect(() => {
     if (!token || !deviceId) return undefined;
@@ -67,6 +90,10 @@ export function useDeviceSignal(token, deviceId) {
     setWifiStatus(null);
     setSoftware(null);
     setFacesChanged(null);
+    setViewers([]);
+    setCallLive(false);
+    setWatchEnded(null);
+    ready.current = null;
 
     let socket = null;
     let retryTimer = null;
@@ -103,9 +130,13 @@ export function useDeviceSignal(token, deviceId) {
             // is immediately rejected has not succeeded at anything, and
             // resetting there would retry it at full speed forever.
             attempt = 0;
+            ready.current = opened;
+            setEpoch((n) => n + 1);
             setConnected(Boolean(frame.connected));
             setRecorder(frame.recorder ?? null);
             setTalker(frame.talker ?? null);
+            setViewers(Array.isArray(frame.viewers) ? frame.viewers : []);
+            setCallLive(frame.callLive === true);
             setRssi(frame.rssi ?? null);
             setSsid(frame.ssid ?? null);
             break;
@@ -151,12 +182,22 @@ export function useDeviceSignal(token, deviceId) {
           case 'faces-changed':
             setFacesChanged({ revision: frame.revision ?? null, at: Date.now() });
             break;
+          case 'viewers':
+            setViewers(Array.isArray(frame.viewers) ? frame.viewers : []);
+            break;
+          case 'call-live':
+            setCallLive(frame.live === true);
+            break;
+          case 'watch-ended':
+            setWatchEnded({ clientId: frame.clientId, at: Date.now() });
+            break;
           default:
             break;
         }
       };
 
       socket.onclose = (closeEvent) => {
+        if (ready.current === opened) ready.current = null;
         setConnected(null);
         setRssi(null);
         setSsid(null);
@@ -200,6 +241,11 @@ export function useDeviceSignal(token, deviceId) {
     wifiNetworks,
     wifiStatus,
     software,
-    facesChanged
+    facesChanged,
+    viewers,
+    callLive,
+    watchEnded,
+    epoch,
+    send
   };
 }
