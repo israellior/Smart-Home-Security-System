@@ -62,6 +62,26 @@ resource "aws_ssm_parameter" "iot_device_policy" {
   value = aws_iot_policy.doorbell.name
 }
 
+# Live video through KVS (video.tf): where a doorbell exchanges its
+# certificate for credentials, and the role alias it asks for. The API hands
+# both to the doorbell in viewer-requested, so nothing account-specific is
+# in the image. Both or neither - see the API's config/video.js.
+data "aws_iot_endpoint" "credentials" {
+  endpoint_type = "iot:CredentialProvider"
+}
+
+resource "aws_ssm_parameter" "video_credentials_endpoint" {
+  name  = "${local.param_prefix}/app/VIDEO_CREDENTIALS_ENDPOINT"
+  type  = "String"
+  value = data.aws_iot_endpoint.credentials.endpoint_address
+}
+
+resource "aws_ssm_parameter" "video_role_alias" {
+  name  = "${local.param_prefix}/app/VIDEO_ROLE_ALIAS"
+  type  = "String"
+  value = aws_iot_role_alias.doorbell_video.alias
+}
+
 # Whose tokens the API accepts: Cognito's, from this pool and this app
 # client (cognito.tf). Both or neither - see the API's config.
 resource "aws_ssm_parameter" "cognito_user_pool_id" {

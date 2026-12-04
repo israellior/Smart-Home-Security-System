@@ -38,12 +38,21 @@ const WAIT_SECONDS = 20;
 
 // What a doorbell may say, by the type its topic names. The topic decides
 // the type, not the payload's own `type`.
-const UP_TYPES = new Set(['hello', 'event', 'link', 'wifi-networks', 'wifi-status', 'update-status', 'faces-status']);
+const UP_TYPES = new Set([
+  'hello',
+  'event',
+  'link',
+  'wifi-networks',
+  'wifi-status',
+  'update-status',
+  'faces-status',
+  'call-status'
+]);
 
 // Readings that mean nothing once old: a signal strength, the networks in
-// range, how a join is going. Passed on fresh or not at all - a message can
-// sit in the queue while the server restarts.
-const PERISHABLE = new Set(['link', 'wifi-networks', 'wifi-status']);
+// range, how a join is going, whether a call is up. Passed on fresh or not
+// at all - a message can sit in the queue while the server restarts.
+const PERISHABLE = new Set(['link', 'wifi-networks', 'wifi-status', 'call-status']);
 const PERISHABLE_MS = 60_000;
 
 // A doorbell that drops and is back within a few seconds should not be

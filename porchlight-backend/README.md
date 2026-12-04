@@ -80,7 +80,7 @@ by verified email (`services/identity.js`).
 | DELETE | `/devices/:deviceId/record` (auth) | Give it back — holder only |
 | POST   | `/devices/:deviceId/recordings` (auth) | `{ bytes, durationMs }` → `{ eventId, url, … }`, a PUT grant for a live-view recording |
 | POST   | `/devices/:deviceId/recordings/:eventId/confirm` (auth) | Recording uploaded → it appears in Activity |
-| POST   | `/devices/:deviceId/live`   (auth) | Viewer token + nudges the doorbell to join |
+| POST   | `/devices/:deviceId/live`   (auth) | The way in to the doorbell's call - a KVS viewer session or a LiveKit token - and asks the doorbell for it |
 | POST   | `/devices/:deviceId/talk`   (auth) | Take the microphone (last press wins) |
 | DELETE | `/devices/:deviceId/talk`   (auth) | Give it back — holder only |
 | POST   | `/devices/:deviceId/update` (auth) | Install the latest release now instead of tonight → 202 |
@@ -583,8 +583,9 @@ nothing else.
   `src/signaling/index.js`.
 - **Out.** `toDevice` (`src/devicelink/send.js`) publishes at QoS 1 through
   the IoT Data API, with an expiry per command, because the doorbell's session
-  holds messages while it is away: `viewer-requested` 30 s, `wifi-*` 60 s,
-  `update` and `faces-sync` ten minutes, `event-ack` and `removed` none.
+  holds messages while it is away: `viewer-requested` and `call-end` 30 s,
+  `wifi-*` 60 s, `update` and `faces-sync` ten minutes, `event-ack` and
+  `removed` none.
   `faces-sync` goes one person per message, since a whole list can pass MQTT's
   128 KB.
 - **Certificates.** `POST /api/devices/:deviceId/iot-certificate`, with the
@@ -638,8 +639,10 @@ applies, so a doorbell that reconnects at once never flaps the app.
 
 A WebSocket sharing the API's port — one origin, one deployment, no second
 CORS story — for the app. It carries new events, clips, presence, the Wi-Fi
-signal and who is talking or recording **out** to anyone with a doorbell open,
-and a viewer's `watch` **in**. It does not carry media; that is the SFU's job.
+signal and who is watching, talking or recording **out** to anyone with a
+doorbell open, and a KVS viewer's `watching` and `leave` **in**. It carries no
+media and none of the call's own signaling - that goes between the browser and
+AWS (or LiveKit).
 
 Every connection opens with a `hello` — `{ role: 'browser', deviceId, token }`
 — and is closed after ten seconds if it doesn't send one. The access token and
@@ -670,6 +673,78 @@ screen. Ingest publishes to an in-process `eventBus` rather than importing the
 socket registry, so the rules stay testable without a server.
 
 ## Live video and talk
+
+Two ways, chosen per doorbell until LiveKit goes (step 6 of the AWS
+migration): **KVS** for a doorbell whose hello says `kvsCall: true`, LiveKit
+for every other. `POST /live` answers `via: 'kvs' | 'livekit'` and the app
+follows it. Deploying this server first is safe for that reason: no doorbell
+from before KVS ever says it can.
+
+### KVS WebRTC, Multi-viewer
+
+Each doorbell has a signaling channel and a stream, both
+`porchlight-<deviceId>`, made by this server with its first certificate (or
+its first live view) and deleted with it; their ARNs are kept on the Device.
+The doorbell joins its channel as the master with credentials from its own
+IoT certificate (`infra/terraform/video.tf`), and AWS's **storage session**
+copies its picture out to **up to three viewers** and mixes their voices back
+to it. Viewers do not hear each other.
+
+The browser holds no AWS credentials. `POST /live`, behind the membership
+check, opens a **viewer session** and answers `{ clientId, url, iceServers,
+expiresAt, callLive, viewers, talkingUserId }`: a URL to the channel signed for
+two minutes under a client ID this server chose, and TURN servers. The URL
+carries the server's access key ID and session token, never its secret key,
+and is good for that one connect. Sent again with `{ clientId }`, it signs a
+fresh URL for the same session - AWS closes a viewer's socket after an hour,
+or when idle. A fourth session is a `409` with `full: true`.
+
+The doorbell never learns who is watching, so this server decides
+(`src/services/media/viewerSessions.js`, tested in `test/`):
+
+- **When to join a viewer.** `JoinStorageSessionAsViewer` is what makes the
+  storage session send a viewer its offer, and a viewer joined before its
+  socket is open or before the doorbell is live is connected and dropped. So
+  the join waits for both: the browser's first `watching { clientId,
+  connected }` on `/signal`, and the doorbell's `call-status { state: 'live',
+  session }`. A new `session` - the doorbell rejoined - joins every viewer
+  again. A viewer reporting `connected: false` is joined again at most every
+  six seconds; that is the safety net for a join that went nowhere.
+- **When to keep the call going.** `viewer-requested` (with `video: {
+  channel, region, credentialsEndpoint, roleAlias }`) when a session opens and
+  every minute while any is open. The doorbell stops a call two and a half
+  minutes after the last one, so two can be lost.
+- **When to end it.** `call-end`, ten seconds after the last session ends - a
+  reload comes back into the running call. A session ends on `leave`, 75 s
+  without `watching` (30 s before its first), 15 s after its `/signal` socket
+  closes unless it comes back, or when the person is removed from the doorbell.
+
+Sessions are **in memory**, like the talk floor. A restart loses them, and the
+browsers rebuild them: a `watching` for a session this process does not know
+opens it again under the same client ID, if the person is still a member and
+there is room, and the doorbell answers the `viewer-requested` that follows
+with `live` - it says `live` in answer to every one while it is. A session
+that cannot be opened again is told `watch-ended`.
+
+Who is watching goes out as `{ type: 'viewers', viewers: [{ userId, name }] }`
+and the call being up as `{ type: 'call-live', live }`; both are in
+`hello-ok`.
+
+**Talk** is the same floor and the same endpoints, with the session's
+`clientId` as its `identity`. There is no permission to flip: AWS mixes every
+viewer's audio, so the browser attaches its microphone only while it holds the
+floor (`replaceTrack`) and detaches and stops it the moment it does not. In
+between it sends **silence** (Web Audio, no microphone): the storage session
+sends a viewer nothing - picture or sound - until that viewer has sent it
+audio. Measured on porch-2: connected and empty until silence went on, both
+arriving within two seconds after (`src/lib/kvsViewer.js`, `src/lib/silence.js`). A modified browser could talk without the floor; that
+was accepted when KVS was chosen, since only members can watch at all.
+
+`VIDEO_CREDENTIALS_ENDPOINT` and `VIDEO_ROLE_ALIAS` turn it on: both or
+neither, from `infra/terraform/config.tf`. The API's role reaches
+`porchlight-*` channels and streams only, and can never be a master.
+
+### LiveKit
 
 LiveKit Cloud carries the media. The Pi publishes one stream and LiveKit
 copies it out to each viewer; both ends connect **outward**, so no home

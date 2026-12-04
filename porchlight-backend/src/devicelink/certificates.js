@@ -15,6 +15,7 @@ import {
 } from '@aws-sdk/client-iot';
 import { Device } from '../models/Device.js';
 import { iot, iotEndpoint, devicePolicy } from '../config/deviceLink.js';
+import { prepareVideo } from '../services/media/calls.js';
 
 /**
  * A doorbell's identity at IoT Core: its certificate, issued here in
@@ -128,6 +129,12 @@ export async function issueCertificate(device, csr) {
     `IoT: certificate ${issued.certificateId.slice(0, 10)}... issued to ${thingName}` +
       (retired ? `, ${retired} older one(s) retired` : '')
   );
+
+  // Its KVS channel and stream, the certificate being what reaches them.
+  // Not awaited: the doorbell is waiting on its certificate, and a channel
+  // that failed to be made here is made at its first live view.
+  if (!device.video?.channelArn) prepareVideo(device);
+
   return { certificate: issued.certificatePem, endpoint: iotEndpoint };
 }
 

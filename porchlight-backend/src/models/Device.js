@@ -10,6 +10,9 @@ const firmwareSchema = new mongoose.Schema(
     updater: { type: Boolean, default: false },
     // Can be moved to another wi-fi network from the app.
     wifi: { type: Boolean, default: false },
+    // Runs its live calls through KVS (porchlight-call) when the server
+    // asks it to. One that does not is still on LiveKit.
+    kvsCall: { type: Boolean, default: false },
     reportedAt: { type: Date, default: null }
   },
   { _id: false }
@@ -144,6 +147,15 @@ const deviceSchema = new mongoose.Schema(
     // ten minutes.
     iotCertificateId: { type: String, default: null },
     iotCertificateIssuedAt: { type: Date, default: null },
+
+    // Its KVS signaling channel and stream, both porchlight-<deviceId>, made
+    // by this server (config/video.js) and kept here so a viewer joining
+    // costs no lookup. Null until made - with its first certificate, or its
+    // first live view.
+    video: {
+      type: new mongoose.Schema({ channelArn: String, streamArn: String }, { _id: false }),
+      default: null
+    },
 
     // When the hardware last authenticated against us. Deliberately not
     // named lastSeenAt: Membership.lastSeenAt is a *person's* read

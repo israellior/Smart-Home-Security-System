@@ -10,6 +10,7 @@ import {
   normalizeClaimCode
 } from '../utils/claimCode.js';
 import { consume, forget } from '../utils/rateLimit.js';
+import { disconnectMember } from '../signaling/index.js';
 import { purgeDevice } from '../services/devices.js';
 
 // Fields a client is allowed to set. Anything else in the body - owner,
@@ -580,5 +581,8 @@ export async function removeMember(req, res) {
   }
 
   await Membership.deleteOne({ _id: target._id });
+  // Their live line to this doorbell, and any live view they have open,
+  // go with the membership rather than at their next reconnect.
+  disconnectMember(String(req.device._id), String(userId));
   return res.status(204).end();
 }

@@ -10,10 +10,18 @@ import { setCanTalk } from '../../config/media.js';
  * arise, and being cut off mid-sentence is self-regulating among people
  * who know each other.
  *
- * Permissions are changed on the live LiveKit session rather than by
- * issuing a new token, so pressing the button does not tear down and
- * rebuild the connection. A token swap would mean a second of dead air
+ * On a LiveKit call, permissions are changed on the live session rather
+ * than by issuing a new token, so pressing the button does not tear down
+ * and rebuild the connection. A token swap would mean a second of dead air
  * every time somebody spoke.
+ *
+ * On a KVS call there is no permission to change: AWS mixes every viewer's
+ * audio into what the doorbell hears, and nothing in between can mute one
+ * of them. The floor is the same decision, kept the same way, and the
+ * browser opens its microphone only while it holds it and closes it the
+ * moment it does not - the talk-floor push says so. That a modified browser
+ * could talk without the floor was accepted when KVS was chosen: only
+ * members can watch at all.
  *
  * In memory, like presence, and for the same reason: it describes
  * sockets this process is holding. Two app servers would need this
@@ -32,10 +40,11 @@ export const TALK_FLOOR_CHANGED = 'talk:floor';
 // explicit request-and-release model has and this one should not.
 const FLOOR_TTL_MS = 60 * 1000;
 
-// `identity` is the LiveKit participant holding it - one of `userId`'s
-// sessions, since the same person can be watching from two places and
-// only the one pressing the button should get the microphone.
-const floors = new Map(); // deviceKey -> { userId, identity, deviceId, since, timer }
+// `identity` is the session holding it - a LiveKit participant, or a KVS
+// viewer's client ID - one of `userId`'s, since the same person can be
+// watching from two places and only the one pressing the button should get
+// the microphone. `liveKit` says whether there is a permission to flip.
+const floors = new Map(); // deviceKey -> { userId, identity, deviceId, liveKit, since, timer }
 
 function clear(deviceKey) {
   const held = floors.get(deviceKey);
@@ -58,7 +67,7 @@ export function whoIsTalking(deviceKey) {
  * two microphones are live - a doorbell with two people talking into it
  * at once is worse than a moment of silence during the handover.
  */
-export async function takeFloor(deviceKey, deviceId, userId, identity) {
+export async function takeFloor(deviceKey, deviceId, userId, identity, { liveKit = true } = {}) {
   const held = floors.get(deviceKey);
 
   if (held && held.identity === identity) {
@@ -70,7 +79,7 @@ export async function takeFloor(deviceKey, deviceId, userId, identity) {
 
   // Including when it is the same person on another of their screens:
   // that one's microphone is revoked like anybody else's.
-  if (held) await setCanTalk(deviceId, held.identity, false);
+  if (held?.liveKit) await setCanTalk(deviceId, held.identity, false);
   clear(deviceKey);
 
   // Throws if the grant did not land, which leaves the floor held by
@@ -79,11 +88,12 @@ export async function takeFloor(deviceKey, deviceId, userId, identity) {
   // is one the next press can take, whereas recording this viewer as the
   // holder would have blocked everyone else for the full TTL while the
   // one person "holding" it had no microphone.
-  await setCanTalk(deviceId, identity, true);
+  if (liveKit) await setCanTalk(deviceId, identity, true);
   floors.set(deviceKey, {
     userId,
     identity,
     deviceId,
+    liveKit,
     since: new Date(),
     timer: setTimeout(() => releaseFloor(deviceKey, userId, identity), FLOOR_TTL_MS)
   });
@@ -107,7 +117,7 @@ export async function releaseFloor(deviceKey, userId, identity = null) {
   if (identity && held.identity !== identity) return false;
 
   clear(deviceKey);
-  await setCanTalk(held.deviceId, held.identity, false);
+  if (held.liveKit) await setCanTalk(held.deviceId, held.identity, false);
   announce(deviceKey, null);
   return true;
 }

@@ -217,6 +217,7 @@ export async function onDeviceHello(device, frame, receivedAt = new Date()) {
   const version = typeof frame.version === 'string' && frame.version ? frame.version : null;
   const updater = frame.updater === true;
   const wifi = frame.wifi === true;
+  const kvsCall = frame.kvsCall === true;
   const setupSsid =
     typeof frame.setupSsid === 'string' && frame.setupSsid.length <= 32 ? frame.setupSsid : null;
 
@@ -227,7 +228,7 @@ export async function onDeviceHello(device, frame, receivedAt = new Date()) {
     },
     {
       $set: {
-        firmware: { version, updater, wifi, reportedAt: receivedAt },
+        firmware: { version, updater, wifi, kvsCall, reportedAt: receivedAt },
         // Kept when a hello does not carry it, rather than wiped: it is what
         // the app needs when this doorbell is offline.
         ...(setupSsid && { setupSsid })

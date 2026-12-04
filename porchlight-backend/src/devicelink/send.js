@@ -27,6 +27,9 @@ import { iotData } from '../config/deviceLink.js';
  */
 const COMMANDS = {
   'viewer-requested': { whenOffline: true, expiry: 30 },
+  // Not to a doorbell that is away: its call ends on its own deadline,
+  // two and a half minutes after the last viewer-requested.
+  'call-end': { whenOffline: false, expiry: 30 },
   'event-ack': { whenOffline: true, expiry: null },
   removed: { whenOffline: true, expiry: null },
   update: { whenOffline: false, expiry: 10 * 60 },
