@@ -63,8 +63,11 @@ mongodb://<cluster endpoint>:27017/porchlight?tls=true
 - **The API logs in as its IAM role.** The driver signs a request with the
   instance role's credentials (through IMDS, the same way every AWS client
   here gets them) and DocumentDB maps the role's ARN to a database user with
-  `readWrite` on `porchlight`. That needs `@aws-sdk/credential-providers`
-  installed, which the driver loads on its own, and driver 6.13.1 or later.
+  `readWrite` on `porchlight`. That needs two optional modules the driver
+  loads on its own - `@aws-sdk/credential-providers` for the credentials and
+  `aws4` to sign with them (AWS's DocumentDB guide names only the first; the
+  first switchover failed on `Optional module 'aws4' not found`) - and driver
+  6.13.1 or later.
   The user was created once, as the admin, in `$external`:
   `db.createUser({user: "arn:aws:iam::<account>:role/porchlight-api-instance",
   mechanisms: ["MONGODB-AWS"], roles: [{role: "readWrite", db: "porchlight"}]})`.
