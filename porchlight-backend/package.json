@@ -17,6 +17,7 @@
     "@aws-sdk/client-kinesis-video-webrtc-storage": "^3.1184.0",
     "@aws-sdk/client-s3": "^3.1137.0",
     "@aws-sdk/client-sqs": "^3.1152.0",
+    "@aws-sdk/credential-providers": "^3.1184.0",
     "@aws-sdk/s3-request-presigner": "^3.1137.0",
     "@smithy/signature-v4": "^5.7.5",
     "aws-jwt-verify": "^5.2.1",

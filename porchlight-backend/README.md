@@ -46,6 +46,46 @@ If you instead see a connection error, double check `MONGODB_URI` in
 `.env` and (for Atlas) that your current IP is on the cluster's access
 list.
 
+## DocumentDB
+
+Production runs on Amazon DocumentDB Serverless (`infra/terraform/database.tf`),
+in private subnets that only the API server's security group may reach. Its
+`MONGODB_URI` is Terraform's `docdb_uri` output, and it holds no password:
+
+```
+mongodb://<cluster endpoint>:27017/porchlight?tls=true
+  &tlsCAFile=/app/certs/global-bundle.pem   AWS's CA bundle, baked into the image
+  &replicaSet=rs0
+  &retryWrites=false                        DocumentDB has no retryable writes
+  &authSource=$external&authMechanism=MONGODB-AWS
+```
+
+- **The API logs in as its IAM role.** The driver signs a request with the
+  instance role's credentials (through IMDS, the same way every AWS client
+  here gets them) and DocumentDB maps the role's ARN to a database user with
+  `readWrite` on `porchlight`. That needs `@aws-sdk/credential-providers`
+  installed, which the driver loads on its own, and driver 6.13.1 or later.
+  The user was created once, as the admin, in `$external`:
+  `db.createUser({user: "arn:aws:iam::<account>:role/porchlight-api-instance",
+  mechanisms: ["MONGODB-AWS"], roles: [{role: "readWrite", db: "porchlight"}]})`.
+- **The admin password** is made and kept by AWS in Secrets Manager
+  (`manage_master_user_password`). Nobody needs it day to day.
+- **Read preference stays `primary`**, the default. The code reads its own
+  writes, and a replica added later could lag behind them.
+- **The partial unique indexes** filter on `$type: 'string'`, which
+  DocumentDB's documentation does not list among the supported partial filter
+  operators. Checked on the real cluster (8.0.0) before the move: they build,
+  a second `'a'` is refused, and documents without the field (or with `null`)
+  are all accepted. One difference: a plain `find({ deviceId: 'a' })` does not
+  use such an index there - DocumentDB only uses a partial index when the query
+  repeats its filter.
+- **Restoring a dump needs mongorestore 100.9.x.** Newer versions send
+  `bypassEmptyTsReplacement` to 8.0 servers, and DocumentDB rejects the field
+  (`Unrecognized field`). Restore without indexes (`--noIndexRestore`); the API
+  builds them at startup.
+- **Nothing outside the VPC can connect**, a laptop included. Admin work runs
+  on the API server, or through an SSM port forward via it.
+
 ## API overview
 
 All routes are prefixed with `/api`. Routes marked (auth) require an

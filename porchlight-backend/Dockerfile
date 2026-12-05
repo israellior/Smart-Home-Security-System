@@ -27,6 +27,10 @@ COPY src ./src
 # reach it - allowlisted, with the production secrets in its environment -
 # is this container: `docker compose exec api node scripts/mint-device.mjs`.
 COPY scripts ./scripts
+# AWS's CA bundle (truststore.pki.rds.amazonaws.com/global), which signs
+# DocumentDB's TLS certificate. Named by the production MONGODB_URI's
+# tlsCAFile=/app/certs/global-bundle.pem; nothing else reads it.
+COPY certs ./certs
 
 # The official image ships this unprivileged user. Nothing here needs
 # root, and a compromised process that is not root cannot rewrite its
