@@ -21,6 +21,7 @@
     "@aws-sdk/s3-request-presigner": "^3.1137.0",
     "@smithy/signature-v4": "^5.7.5",
     "aws-jwt-verify": "^5.2.1",
+    "aws4": "^1.13.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
