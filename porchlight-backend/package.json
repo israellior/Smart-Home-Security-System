@@ -10,15 +10,15 @@
   },
   "dependencies": {
     "@aws-sdk/client-cognito-identity-provider": "^3.1183.0",
-    "@aws-sdk/client-iot": "^3.1152.0",
-    "@aws-sdk/client-iot-data-plane": "^3.1152.0",
+    "@aws-sdk/client-iot": "^3.1183.0",
+    "@aws-sdk/client-iot-data-plane": "^3.1183.0",
     "@aws-sdk/client-kinesis-video": "^3.1184.0",
     "@aws-sdk/client-kinesis-video-signaling": "^3.1184.0",
     "@aws-sdk/client-kinesis-video-webrtc-storage": "^3.1184.0",
-    "@aws-sdk/client-s3": "^3.1137.0",
-    "@aws-sdk/client-sqs": "^3.1152.0",
+    "@aws-sdk/client-s3": "^3.1183.0",
+    "@aws-sdk/client-sqs": "^3.1183.0",
     "@aws-sdk/credential-providers": "^3.1184.0",
-    "@aws-sdk/s3-request-presigner": "^3.1137.0",
+    "@aws-sdk/s3-request-presigner": "^3.1183.0",
     "@smithy/signature-v4": "^5.7.5",
     "aws-jwt-verify": "^5.2.1",
     "aws4": "^1.13.2",
@@ -26,9 +26,9 @@
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
     "express-async-errors": "^3.1.1",
-    "livekit-server-sdk": "^2.19.1",
+    "livekit-server-sdk": "^2.20.1",
     "mongoose": "^8.5.0",
     "web-push": "^3.6.7",
-    "ws": "^8.21.3"
+    "ws": "^8.23.1"
   }
 }
