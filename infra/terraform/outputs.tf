@@ -37,3 +37,12 @@ output "web_cloudfront_domain" {
   description = "The distribution's own address - for testing the app before porchl.stream points at it."
   value       = aws_cloudfront_distribution.web.domain_name
 }
+
+# The API's MONGODB_URI (a SecureString in SSM, put there by hand like the
+# other secrets - though this one holds none: the API logs in with its IAM
+# role). primary is the default read preference, kept on purpose: the code
+# reads its own writes, and a secondary may not have them yet.
+output "docdb_uri" {
+  description = "MONGODB_URI for the API on DocumentDB."
+  value       = "mongodb://${aws_docdb_cluster.main.endpoint}:27017/porchlight?tls=true&tlsCAFile=%2Fapp%2Fcerts%2Fglobal-bundle.pem&replicaSet=rs0&retryWrites=false&authSource=%24external&authMechanism=MONGODB-AWS"
+}

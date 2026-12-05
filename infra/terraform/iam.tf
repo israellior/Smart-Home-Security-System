@@ -90,6 +90,17 @@ resource "aws_iam_role_policy" "api" {
         Resource = "${aws_s3_bucket.db_backups.arn}/*"
       },
       {
+        # TEMPORARY - the move from Atlas (step 3). The one-time setup runs
+        # on this server, the only machine inside the VPC: create the API's
+        # IAM user in DocumentDB and restore the dump, both as the admin.
+        # Removed once the API runs on DocumentDB; the API itself never
+        # needs the admin password.
+        Sid      = "DocdbAdminForTheMove"
+        Effect   = "Allow"
+        Action   = "secretsmanager:GetSecretValue"
+        Resource = aws_docdb_cluster.main.master_user_secret[0].secret_arn
+      },
+      {
         # What the doorbells say (iot.tf): take a message, delete it once
         # handled, or change how long it stays hidden - zero to hand it
         # back for an early retry, longer for a slow handler. Not

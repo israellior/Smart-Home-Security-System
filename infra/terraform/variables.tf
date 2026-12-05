@@ -44,7 +44,9 @@ variable "alert_email" {
 variable "monthly_budget_usd" {
   description = "Alert at 80% of this, actual or forecast."
   type        = number
-  default     = 20
+  # 20 until DocumentDB (2026-12-05), whose serverless floor alone is about
+  # $33 a month.
+  default = 45
 }
 
 variable "instance_type" {
