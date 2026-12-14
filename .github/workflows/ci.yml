@@ -1,0 +1,104 @@
+# Checks every change before it can reach production.
+#
+# The deploy workflows build only on a push to main, so until now a broken
+# change - a Dependabot major among them - was first built on its way to
+# prod. This runs on every pull request and every push to development:
+# the backend's unit tests and its image, the web app's build, and
+# Terraform's formatting and validation.
+#
+# It deploys nothing and holds no credentials: no secrets, no OIDC token,
+# and a read-only token. That is also why Dependabot's pull requests,
+# which get no secrets, run it in full.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [development]
+  workflow_dispatch:
+
+# A newer push to the same branch or pull request makes the older run
+# pointless, so it is cancelled. Nothing here can be left half-done.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend tests and image
+    # arm64, like the server, so the image built here is the one it runs.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: porchlight-backend
+    steps:
+      # Pinned to commits, as in the deploy workflows; Dependabot keeps
+      # the SHA and the version comment in step.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: porchlight-backend/package-lock.json
+
+      - name: Unit tests
+        run: |
+          npm ci
+          npm test
+
+      # The same build deploy-api.yml runs, without the push. It catches a
+      # base image Dependabot moved, or a file the Dockerfile copies that
+      # is gone.
+      - name: Build the image
+        run: docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t porchlight-api:ci .
+
+  web:
+    name: Web app build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+
+      # Without the VITE_ variables deploy-web.yml passes: they are read
+      # when the app runs in a browser, not to build it.
+      - name: Build
+        run: |
+          npm ci
+          npm run build
+
+  terraform:
+    name: Terraform format and validate
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The laptop's version, so `terraform fmt` agrees on both. Dependabot
+      # doesn't move this one: raise it when the laptop's Terraform moves.
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.16.2
+          terraform_wrapper: false
+
+      - name: Format
+        run: terraform fmt -check -recursive -diff
+
+      # -backend=false: the providers are fetched (as the lock file pins
+      # them) but the state is never touched, so this needs no AWS access.
+      - name: Validate
+        run: |
+          terraform init -backend=false -input=false -no-color
+          terraform validate -no-color
