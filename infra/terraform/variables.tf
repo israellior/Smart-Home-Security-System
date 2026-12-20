@@ -42,11 +42,24 @@ variable "alert_email" {
 }
 
 variable "monthly_budget_usd" {
-  description = "Alert at 80% of this, actual or forecast."
+  description = "Alert at 80% of this spent, or 100% forecast. Counted before credits."
   type        = number
   # 20 until DocumentDB (2026-12-05), whose serverless floor alone is about
-  # $33 a month.
-  default = 45
+  # $33 a month; 45 after it. 60 from 2026-12-20, when the budget started
+  # counting before credits: ~$53 a month once the EC2 free trial ends
+  # (2026-12-31). Raised as each step of the backend rewrite is priced:
+  # 100 with the load balancer (step 4, phase B; ~$27 a month), which
+  # covers the Python service of phase C (~$11) too: ~$91 in all.
+  default = 100
+}
+
+variable "api_via_load_balancer" {
+  description = "Point api.<domain> at the load balancer (true) or straight at the server's Elastic IP (false, the way back)."
+  type        = bool
+  # false until the ALB has been checked end to end on its own name; then
+  # true. Setting it back to false is the rollback: Caddy's own HTTPS site
+  # on the Elastic IP stays up for exactly that.
+  default = false
 }
 
 variable "instance_type" {

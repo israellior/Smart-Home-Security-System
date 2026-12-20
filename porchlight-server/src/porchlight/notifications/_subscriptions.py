@@ -1,0 +1,87 @@
+"""Browsers' push subscriptions, in `pushsubscriptions`.
+
+Kept exactly as Node's model has them (models/PushSubscription.js), because
+Node's alert sender reads them until Events moves, and Node's account
+routes delete them until Accounts moves.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from bson import ObjectId
+from pymongo.asynchronous.database import AsyncDatabase
+from pymongo.errors import DuplicateKeyError
+
+from porchlight.shared.database import now
+from porchlight.shared.resources import Document
+
+MAX_PER_PERSON = 20
+"""Each person's newest 20 are kept, as in Node: a browser that subscribes
+afresh every time it's reinstalled can't pile up rows forever."""
+
+
+@dataclass(frozen=True)
+class Subscription:
+    id: ObjectId
+    endpoint: str
+    p256dh: str
+    auth: str
+
+
+class Subscriptions:
+    """A Repository: the routes ask for subscriptions, and only this class
+    knows they are documents. When the data moves to PostgreSQL, this class
+    is what changes."""
+
+    def __init__(self, db: AsyncDatabase[Document]) -> None:
+        self._subscriptions = db["pushsubscriptions"]
+
+    async def save(self, *, user: ObjectId, endpoint: str, p256dh: str, auth: str, user_agent: str) -> None:
+        """Saves the browser's subscription as this person's. Saving the same
+        endpoint again, for anyone, takes it over: it's one browser."""
+        at = now()
+        update = {
+            "$set": {
+                "user": user,
+                "keys": {"p256dh": p256dh, "auth": auth},
+                "userAgent": user_agent,
+                "updatedAt": at,
+            },
+            "$setOnInsert": {"createdAt": at, "lastUsedAt": None, "__v": 0},
+        }
+        try:
+            await self._subscriptions.update_one({"endpoint": endpoint}, update, upsert=True)
+        except DuplicateKeyError:
+            # Two saves of a new endpoint at once: the other inserted it, so update it.
+            await self._subscriptions.update_one({"endpoint": endpoint}, update)
+
+        extra = (
+            self._subscriptions.find({"user": user}, {"_id": 1}).sort("updatedAt", -1).skip(MAX_PER_PERSON)
+        )
+        ids = [document["_id"] async for document in extra]
+        if ids:
+            await self._subscriptions.delete_many({"_id": {"$in": ids}})
+
+    async def delete(self, *, user: ObjectId, endpoint: str) -> None:
+        await self._subscriptions.delete_one({"endpoint": endpoint, "user": user})
+
+    async def find(self, *, user: ObjectId, endpoint: str) -> Subscription | None:
+        found = await self._subscriptions.find_one({"endpoint": endpoint, "user": user})
+        if found is None:
+            return None
+        return Subscription(
+            id=found["_id"],
+            endpoint=found["endpoint"],
+            p256dh=found["keys"]["p256dh"],
+            auth=found["keys"]["auth"],
+        )
+
+    async def record(self, *, delivered: Sequence[ObjectId], gone: Sequence[ObjectId]) -> None:
+        """Forgets the subscriptions a push service called dead, and marks the ones that worked."""
+        if gone:
+            await self._subscriptions.delete_many({"_id": {"$in": list(gone)}})
+        if delivered:
+            at = now()
+            await self._subscriptions.update_many(
+                {"_id": {"$in": list(delivered)}}, {"$set": {"lastUsedAt": at, "updatedAt": at}}
+            )

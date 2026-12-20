@@ -1,0 +1,30 @@
+# The bench's stand-in for the load balancer in front of both servers while
+# the backend is rewritten: the same path rules as the ALB, so the contract
+# tests run against the pair the way production will. A module's rule is
+# added here when it moves (docs/backend-rewrite-plan.md, step 4).
+#
+# Both servers run on the laptop, outside Docker; host.docker.internal is
+# the laptop as seen from this container.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:4500 {
+	# The ALB adds neither header to what it forwards; Caddy would.
+	header {
+		-Server
+		-Via
+	}
+
+	# Notifications: the Python server.
+	handle /api/push/* {
+		reverse_proxy host.docker.internal:8000
+	}
+
+	# Everything else, the browsers' and doorbells' sockets included: Node.
+	handle {
+		reverse_proxy host.docker.internal:4400
+	}
+}

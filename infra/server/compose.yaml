@@ -37,6 +37,9 @@ services:
       - "80:80"
       - "443:443"
       - "443:443/udp"
+      # Plain HTTP from the load balancer. The server's security group lets
+      # only the ALB reach it (infra/terraform/loadbalancer.tf).
+      - "8080:8080"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       # The certificates. A named volume outlives every release, so a

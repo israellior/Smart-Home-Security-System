@@ -1,0 +1,81 @@
+[project]
+name = "porchlight"
+version = "0.1.0"
+description = "The Porchlight server: the api (HTTP and the browsers' socket) and the worker, from one codebase"
+requires-python = ">=3.15"
+dependencies = [
+    "fastapi>=0.168.3",
+    "http-ece>=1.2.3",
+    "httptools>=0.9.0",
+    "httpx2>=2.18.1",
+    "pydantic-settings>=2.16.4",
+    "pyjwt[crypto]>=2.15.1",
+    "pymongo>=4.20.3",
+    "uvicorn>=0.58.0",
+    "uvloop>=0.24.0 ; sys_platform != 'win32'",
+]
+
+[project.scripts]
+porchlight = "porchlight.__main__:main"
+
+[build-system]
+requires = ["uv_build>=0.13.15,<0.14"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers"]
+
+[tool.ruff]
+line-length = 110
+# contract-tests is its own project, with its own settings.
+extend-exclude = ["contract-tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "PT", "ASYNC", "S", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# assert is how pytest checks.
+"tests/**" = ["S101"]
+
+[tool.pyright]
+include = ["src", "tests"]
+typeCheckingMode = "strict"
+
+# The import rules, checked by `uv run lint-imports`. See the package's
+# docstring (src/porchlight/__init__.py) for the layout they protect.
+[tool.importlinter]
+root_package = "porchlight"
+
+[[tool.importlinter.contracts]]
+name = "Each package sits in one layer and imports only from the layers below"
+type = "layers"
+containers = ["porchlight"]
+# Top to bottom. `|` means the two must not import each other; `:` means
+# they may, which the acyclic rule below keeps from going in a circle.
+layers = [
+    "__main__",
+    "api | worker",
+    "accounts : doorbells : events : liveview : notifications : updates",
+    "shared",
+]
+# A new package has to be given a layer here before it passes.
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "The modules use each other without going in a circle"
+type = "acyclic_siblings"
+ancestors = ["porchlight"]
+depth = 1
+
+[[tool.importlinter.contracts]]
+name = "A module's private files (_like_this.py) are its own"
+type = "private_modules"
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.18",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]

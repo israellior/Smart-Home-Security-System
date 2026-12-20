@@ -15,6 +15,7 @@ npm-debug.log*
 # A personal working log of the move to AWS: account details and security
 # notes that do not belong in a public repository.
 docs/aws-migration-plan.md
+docs/backend-rewrite-plan.md
 
 # Python bytecode - render-env.py leaves this behind when run locally.
 __pycache__/

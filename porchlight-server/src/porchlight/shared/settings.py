@@ -1,0 +1,73 @@
+"""The server's settings, read from the environment once.
+
+Names match the Node server's where both have the setting (CLIENT_ORIGIN,
+PORT, MONGODB_URI, COGNITO_*, VAPID_*), so one place's configuration means
+the same thing to either server. Case doesn't matter: CLIENT_ORIGIN and
+client_origin are the same setting.
+"""
+
+from functools import cache
+from typing import Self
+
+from pydantic import SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(frozen=True)
+
+    mongodb_uri: SecretStr
+    """The database, which the Node server shares until step 4 is done. The
+    path names the database (`mongodb://host/porchlight`). Required: without
+    it the health check would pass while every real route failed."""
+
+    client_origin: str = "http://localhost:5173"
+    """The app's address: the one origin browsers may call the API from."""
+
+    host: str = "127.0.0.1"
+    """Where the api listens. The image sets 0.0.0.0, since inside a
+    container only the container's own network can see it. On a laptop it
+    stays local."""
+
+    port: int = 8000
+
+    forwarded_allow_ips: str = "127.0.0.1"
+    """The proxies trusted to say who the client is (X-Forwarded-For).
+    Behind the load balancer this is the VPC's range. Then each address
+    inside the range is skipped, and the client is the first one from the
+    right that isn't. Trusting "*" would let a client pick its own address."""
+
+    max_body_bytes: int = 100 * 1024
+    """The largest request body accepted: Node's limit for JSON (express.json)."""
+
+    cognito_user_pool_id: str | None = None
+    """Who signs people in (eu-west-1_AbCdEfGhI). With the client id, or
+    neither: without them no token is accepted at all."""
+
+    cognito_client_id: str | None = None
+    """The app's client of that pool. Tokens for any other client are refused."""
+
+    vapid_public_key: str | None = None
+    """The push key pair, as web-push makes it (base64url: the 65-byte
+    public point, the 32-byte private number). The same pair Node signs
+    with, since every browser's subscription was made for that public key.
+    Both, or neither: without them notifications are off."""
+
+    vapid_private_key: SecretStr | None = None
+
+    vapid_subject: str | None = None
+    """Who the push services may contact about our traffic. CLIENT_ORIGIN if unset, as in Node."""
+
+    @model_validator(mode="after")
+    def _pairs_go_together(self) -> Self:
+        if (self.cognito_user_pool_id is None) != (self.cognito_client_id is None):
+            raise ValueError("COGNITO_USER_POOL_ID and COGNITO_CLIENT_ID go together: set both, or neither.")
+        if (self.vapid_public_key is None) != (self.vapid_private_key is None):
+            raise ValueError("VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY go together: set both, or neither.")
+        return self
+
+
+@cache
+def get_settings() -> Settings:
+    """The settings, read on first use and kept for the life of the process."""
+    return Settings()  # pyright: ignore[reportCallIssue]  # pydantic-settings fills the fields from the environment

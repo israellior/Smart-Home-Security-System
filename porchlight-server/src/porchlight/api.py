@@ -1,0 +1,76 @@
+"""The api part: HTTP for the app, the doorbells and the build machine, and
+in time the browsers' socket (/signal). One FastAPI app, built from the
+modules' routers.
+
+This is the composition root: the one place that knows every module and
+wires them to what they share (settings, the database, the HTTP client).
+"""
+
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
+import httpx2
+import uvicorn
+from fastapi import FastAPI
+
+from porchlight import accounts, doorbells, events, liveview, notifications, updates
+from porchlight.shared import http, logs
+from porchlight.shared.limits import RateLimits
+from porchlight.shared.resources import open_resources
+from porchlight.shared.settings import Settings, get_settings
+
+MODULES = (accounts, doorbells, events, liveview, notifications, updates)
+
+
+def create_app(
+    settings: Settings | None = None, *, http_transport: httpx2.AsyncBaseTransport | None = None
+) -> FastAPI:
+    """`http_transport` stands in for the network on calls out, for tests."""
+    settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        # Making the index waits for the database, so the port opens only
+        # once it's reachable, as with Node.
+        async with open_resources(settings, http_transport=http_transport) as resources:
+            await RateLimits(resources.db).prepare()
+            await notifications.start(resources)
+            app.state.resources = resources
+            yield
+
+    # No /docs and no /openapi.json. Node publishes no description of its
+    # API, so the server shows nothing beyond its routes.
+    app = FastAPI(title="Porchlight", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    http.install(app, client_origin=settings.client_origin, max_body_bytes=settings.max_body_bytes)
+
+    @app.get("/api/health")
+    async def health() -> dict[str, bool]:
+        """For the load balancer and deploys. Answers as soon as the process can."""
+        return {"ok": True}
+
+    for module in MODULES:
+        app.include_router(module.router)
+    return app
+
+
+def serve() -> None:
+    """Runs the api until SIGTERM. Scaling means more copies, so each copy is
+    one process."""
+    settings = get_settings()
+    logs.configure()
+    uvicorn.run(
+        create_app(settings),
+        host=settings.host,
+        port=settings.port,
+        proxy_headers=True,
+        forwarded_allow_ips=settings.forwarded_allow_ips,
+        server_header=False,
+        # Logging is set up above (JSON), and RequestLog writes the access
+        # lines, each with its request's id.
+        log_config=None,
+        access_log=False,
+        # ECS kills a task 30 seconds after SIGTERM. Open requests get 20 of
+        # those to finish, then the process exits on its own instead of being
+        # killed in the middle of an answer.
+        timeout_graceful_shutdown=20,
+    )

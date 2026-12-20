@@ -2,9 +2,21 @@
 	# Let's Encrypt writes here before a certificate expires, which only
 	# happens if renewal has been failing for weeks.
 	email {$ACME_EMAIL}
+
+	# On the load balancer's site (below), the client's address is the one
+	# the ALB put in X-Forwarded-For. Only the ALB can reach 8080 (its
+	# security group), and its nodes are inside the VPC (network.tf).
+	# Strict: read from the right, so the address is the one the ALB
+	# appended. Read from the left, a client could name any address it
+	# liked by sending its own X-Forwarded-For.
+	servers :8080 {
+		trusted_proxies static 10.20.0.0/16
+		trusted_proxies_strict
+	}
 }
 
-{$API_DOMAIN} {
+# What both ways in share.
+(api) {
 	encode zstd gzip
 
 	# The API only ever answers with JSON, so a browser has no reason to
@@ -27,13 +39,41 @@
 		output stdout
 		format json
 	}
+}
+
+# Straight from the internet, on the Elastic IP, with Caddy's own Let's
+# Encrypt certificate: the way in before the load balancer, kept as the
+# way back to it (api_via_load_balancer in Terraform's variables.tf).
+{$API_DOMAIN} {
+	import api
 
 	# WebSockets need nothing special here; Caddy proxies the upgrade on
 	# its own. What this adds is that a *Caddy* config reload no longer
-	# drops every doorbell's socket - they are left to finish on the old
-	# config for up to five minutes. An API deploy still closes them, with
-	# 1012, because that is a different process going away.
+	# drops every open socket - they are left to finish on the old config
+	# for up to five minutes. An API deploy still closes them, with 1012,
+	# because that is a different process going away.
 	reverse_proxy api:4000 {
 		stream_close_delay 5m
+	}
+}
+
+# From the load balancer (infra/terraform/loadbalancer.tf), which ends TLS
+# and sends plain HTTP here. Nothing else can reach this port.
+http://:8080 {
+	import api
+
+	# Its health checks, every 15 seconds from each of its nodes, would be
+	# most of the log.
+	@health_check {
+		path /api/health
+		header User-Agent ELB-HealthChecker/*
+	}
+	log_skip @health_check
+
+	reverse_proxy api:4000 {
+		stream_close_delay 5m
+		# Only the client's own address, the one the ALB saw, so Node
+		# (which trusts exactly one proxy) reads the client and not the ALB.
+		header_up X-Forwarded-For {client_ip}
 	}
 }

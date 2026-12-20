@@ -1,0 +1,44 @@
+# The contract-test bench: what the Node server needs to run on a laptop,
+# and nothing that can reach production. Everything lives in memory and
+# starts empty every time.
+#
+#   docker compose -f bench/compose.yaml up -d
+#   docker compose -f bench/compose.yaml down
+name: porchlight-contract
+
+services:
+  mongo:
+    image: mongo:8.0.38
+    ports:
+      - "127.0.0.1:27117:27017"
+    tmpfs:
+      - /data/db
+
+  # Stands in for S3. It does not check signatures, so a signed URL is
+  # only tested for being a URL that works; real S3 checks the rest.
+  s3:
+    image: adobe/s3mock:5.2.3
+    ports:
+      - "127.0.0.1:9090:9090"
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: porchlight-test
+      COM_ADOBE_TESTING_S3MOCK_STORE_RETAIN_FILES_ON_EXIT: "false"
+
+  # Stands in for the doorbells' inbox, the SQS queue IoT Core's rules fill
+  # (elasticmq.conf). It does not check signatures either.
+  sqs:
+    image: softwaremill/elasticmq-native:1.7.1
+    ports:
+      - "127.0.0.1:9324:9324"
+    volumes:
+      - ./elasticmq.conf:/opt/elasticmq.conf:ro
+
+  # Stands in for the load balancer while the backend is rewritten: on
+  # 4500, each path goes to the server that owns it (Caddyfile). Node is
+  # still on 4400 directly, for a run against Node alone.
+  router:
+    image: caddy:2.11.9-alpine
+    ports:
+      - "127.0.0.1:4500:4500"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro

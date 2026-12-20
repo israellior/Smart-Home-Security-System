@@ -37,6 +37,32 @@ updates:
     schedule:
       interval: weekly
 
+  # The Python server's libraries (uv.lock), and the contract tests' own.
+  - package-ecosystem: uv
+    directory: /porchlight-server
+    target-branch: development
+    schedule:
+      interval: weekly
+    groups:
+      server-minor:
+        update-types: [minor, patch]
+
+  - package-ecosystem: uv
+    directory: /porchlight-server/contract-tests
+    target-branch: development
+    schedule:
+      interval: weekly
+    groups:
+      contract-tests-minor:
+        update-types: [minor, patch]
+
+  # The Python server's two base images (Python and uv), pinned by digest.
+  - package-ecosystem: docker
+    directory: /porchlight-server
+    target-branch: development
+    schedule:
+      interval: weekly
+
   # Caddy, pinned by digest in compose.yaml.
   - package-ecosystem: docker-compose
     directory: /infra/server
