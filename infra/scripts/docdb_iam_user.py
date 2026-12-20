@@ -21,6 +21,7 @@ session works where the SDKs' doesn't.
 import json
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -61,6 +62,21 @@ def wait_for_port(port: int, seconds: float) -> None:
     raise SystemExit(f"The port forward never opened on {port}")
 
 
+def stop_tree(process: subprocess.Popen[bytes]) -> None:
+    """Stops the CLI and the session-manager-plugin it runs as its child.
+
+    Ending only the CLI leaves the plugin, and the open local port, behind,
+    so the whole tree goes: taskkill /T on Windows, the process group
+    elsewhere.
+    """
+    if sys.platform == "win32":
+        taskkill = ["taskkill", "/T", "/F", "/PID", str(process.pid)]
+        subprocess.run(taskkill, check=False, capture_output=True)
+    else:
+        os.killpg(process.pid, signal.SIGTERM)
+    process.wait(timeout=10)
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit("usage: docdb_iam_user.py <role-name>")
@@ -95,6 +111,7 @@ def main() -> None:
         ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        start_new_session=True,  # its own process group, for stop_tree
     )  # fmt: skip
     try:
         wait_for_port(LOCAL_PORT, 30)
@@ -128,11 +145,14 @@ def main() -> None:
             print(f"Created, with readWrite on {DATABASE}")
         print("IAM users now:")
         for user in external.command("usersInfo", 1)["users"]:
-            print(" ", masked(user["user"]), [f"{r['role']}@{r['db']}" for r in user["roles"]])
+            print(
+                " ",
+                masked(user["user"]),
+                [f"{r['role']}@{r['db']}" for r in user["roles"]],
+            )
         client.close()
     finally:
-        forward.terminate()
-        forward.wait(timeout=10)
+        stop_tree(forward)
 
 
 if __name__ == "__main__":
