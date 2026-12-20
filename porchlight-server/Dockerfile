@@ -39,6 +39,10 @@ FROM python:3.15-slim-trixie@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d0
 RUN useradd --system --no-create-home --uid 10001 porchlight
 
 COPY --from=build /app/.venv /app/.venv
+# AWS's CA bundle (truststore.pki.rds.amazonaws.com/global), which signs
+# DocumentDB's TLS certificate. At the same path as in Node's image, so
+# both servers read the one MONGODB_URI (tlsCAFile=/app/certs/...).
+COPY certs /app/certs
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     HOST=0.0.0.0

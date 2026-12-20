@@ -344,7 +344,36 @@ resource "aws_iam_role_policy" "deploy" {
           "ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart",
           "ecr:CompleteLayerUpload", "ecr:PutImage", "ecr:BatchGetImage", "ecr:DescribeImages"
         ]
-        Resource = aws_ecr_repository.api.arn
+        Resource = [aws_ecr_repository.api.arn, aws_ecr_repository.server.arn]
+      },
+      # The Python server (.github/workflows/deploy-server.yml): copy the
+      # newest task definition with a new image, register it, and roll the
+      # one service onto it. Reading and registering task definitions have
+      # no resource to scope to.
+      {
+        Sid      = "ServerTaskDefinitions"
+        Effect   = "Allow"
+        Action   = ["ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition"]
+        Resource = "*"
+      },
+      {
+        # By name, not by reference: the workflow pushes the first image
+        # before the service exists.
+        Sid      = "ReleaseServer"
+        Effect   = "Allow"
+        Action   = ["ecs:UpdateService", "ecs:DescribeServices"]
+        Resource = local.server_svc_arn
+      },
+      {
+        # A task definition names its two roles, so registering one means
+        # handing them to ECS - these two, and only to ECS's tasks.
+        Sid      = "HandServerRolesToEcs"
+        Effect   = "Allow"
+        Action   = "iam:PassRole"
+        Resource = [aws_iam_role.server_execution.arn, aws_iam_role.server_task.arn]
+        Condition = {
+          StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" }
+        }
       },
       {
         Sid      = "UploadRelease"

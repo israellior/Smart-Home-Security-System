@@ -74,3 +74,13 @@ variable "instance_type" {
   type        = string
   default     = "t4g.small"
 }
+
+variable "server_image_tag" {
+  description = "The image the Python server's task definition names: a commit SHA in the porchlight-server ECR repository."
+  type        = string
+  # Only the service's first start uses it. Every release after that is
+  # the deploy workflow's, which copies the task definition with its own
+  # image (server.tf, "Who owns what"). Set once, to the first image the
+  # workflow pushed, before the service was created.
+  default = "none-yet"
+}
