@@ -82,5 +82,5 @@ variable "server_image_tag" {
   # the deploy workflow's, which copies the task definition with its own
   # image (server.tf, "Who owns what"). Set once, to the first image the
   # workflow pushed, before the service was created.
-  default = "none-yet"
+  default = "fcb536b797e036fd9a9b795d7b820557b33a7db7"
 }
