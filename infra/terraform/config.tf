@@ -143,6 +143,14 @@ resource "aws_budgets_budget" "monthly" {
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
 
+  # Counts what the account uses, before credits. AWS's default counts
+  # after them, which reads $0 for as long as credits pay: no warning about
+  # a resource left running, and none about the burn that decides when the
+  # credits run out. Everything else stays at AWS's defaults.
+  cost_types {
+    include_credit = false
+  }
+
   notification {
     comparison_operator        = "GREATER_THAN"
     threshold                  = 80

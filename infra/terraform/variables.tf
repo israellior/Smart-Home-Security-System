@@ -42,11 +42,13 @@ variable "alert_email" {
 }
 
 variable "monthly_budget_usd" {
-  description = "Alert at 80% of this, actual or forecast."
+  description = "Alert at 80% of this spent, or 100% forecast. Counted before credits."
   type        = number
   # 20 until DocumentDB (2026-12-05), whose serverless floor alone is about
-  # $33 a month.
-  default = 45
+  # $33 a month; 45 after it. 60 from 2026-12-20, when the budget started
+  # counting before credits: ~$53 a month once the EC2 free trial ends
+  # (2026-12-31). Raised as each step of the backend rewrite is priced.
+  default = 60
 }
 
 variable "instance_type" {
