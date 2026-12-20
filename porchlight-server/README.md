@@ -148,6 +148,12 @@ curl -i -H "X-Porchlight-Server: python" https://api.porchl.stream/api/health
 
 An answer with `X-Request-Id` is Python's; Node sends no such header.
 
+A module that has moved gets a rule of its own. Notifications' routes,
+`/api/push/*`, go to Python in the share `push_to_python_percent` sets
+(Terraform), and to Node otherwise. Node keeps those routes until the move
+is trusted: setting the share to 0 and applying is the way back, in
+seconds.
+
 - **Releases** are `.github/workflows/deploy-server.yml`, on every push to
   `main` that touches this folder (not the contract tests). It builds the
   image, copies the newest task definition with only the image changed, and
