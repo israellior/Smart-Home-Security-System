@@ -160,6 +160,8 @@ An answer with `X-Request-Id` is Python's; Node sends no such header.
 - **Logs** go to the `/porchlight/prod` log group, streams `server/...`,
   one JSON line per request with its request id. The ALB's trace id is
   used when there is one, so a request can be followed from the ALB's logs.
+  The ALB's own health checks are left out unless one fails, as Caddy
+  leaves them out of Node's log.
 - **The database login** is the task role, `porchlight-server-task`, through
   MONGODB-AWS, as Node logs in with its instance role. DocumentDB needs a
   user for the role, made once with the admin login:

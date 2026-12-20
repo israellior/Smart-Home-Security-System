@@ -8,10 +8,11 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
+from starlette.types import Receive, Scope, Send
 
 from porchlight.api import create_app
 from porchlight.shared.http import SECURITY_HEADERS, TOO_LARGE
-from porchlight.shared.logs import JsonFormatter
+from porchlight.shared.logs import JsonFormatter, RequestLog
 from porchlight.shared.settings import Settings
 
 LIMIT = 100
@@ -89,3 +90,48 @@ def test_each_request_is_logged_once_as_json_with_its_id(
     assert line["status"] == 200
     assert "secret" not in json.dumps(line)
     assert answer.headers["X-Request-Id"]
+
+
+ELB_CHECK = {"User-Agent": "ELB-HealthChecker/2.0"}
+
+
+def _access_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if r.name == "porchlight.access"]
+
+
+def test_the_load_balancers_routine_health_checks_arent_logged(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="porchlight.access")
+
+    answer = client.get("/api/health", headers=ELB_CHECK)
+
+    assert answer.status_code == 200
+    assert answer.headers["X-Request-Id"]
+    assert _access_records(caplog) == []
+
+
+def test_the_load_balancers_other_requests_are_logged(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="porchlight.access")
+
+    answer = client.post("/api/test/echo", headers=ELB_CHECK, content=b"x")
+
+    assert answer.status_code == 200
+    [record] = _access_records(caplog)
+    assert json.loads(JsonFormatter().format(record))["path"] == "/api/test/echo"
+
+
+def test_a_failing_health_check_is_still_logged(caplog: pytest.LogCaptureFixture) -> None:
+    async def unwell(scope: Scope, receive: Receive, send: Send) -> None:
+        await send({"type": "http.response.start", "status": 503, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    caplog.set_level(logging.INFO, logger="porchlight.access")
+
+    answer = TestClient(RequestLog(unwell)).get("/api/health", headers=ELB_CHECK)
+
+    assert answer.status_code == 503
+    [record] = _access_records(caplog)
+    assert json.loads(JsonFormatter().format(record))["status"] == 503

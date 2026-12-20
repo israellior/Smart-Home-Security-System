@@ -53,8 +53,20 @@ def configure(level: int = logging.INFO) -> None:
         logging.getLogger(name).propagate = True
 
 
+def _routine_health_check(scope: Scope, headers: dict[bytes, bytes], status: int) -> bool:
+    """The load balancer asks every 15 seconds from each zone, which would
+    be most of the log. As in Caddy's log_skip in front of Node, those lines
+    go; unlike there, one that fails is still logged."""
+    return (
+        status == 200
+        and scope["path"] == "/api/health"
+        and headers.get(b"user-agent", b"").startswith(b"ELB-HealthChecker/")
+    )
+
+
 class RequestLog:
-    """Gives each request its id, and logs one line when it has been answered."""
+    """Gives each request its id, and logs one line when it has been answered,
+    except for the load balancer's routine health checks."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -81,19 +93,20 @@ class RequestLog:
         try:
             await self.app(scope, receive, send_with_id)
         finally:
-            # The path only: a query string can hold something private.
-            access.info(
-                "%s %s %s",
-                scope["method"],
-                scope["path"],
-                status,
-                extra={
-                    "fields": {
-                        "method": scope["method"],
-                        "path": scope["path"],
-                        "status": status,
-                        "ms": round((time.perf_counter() - started) * 1000, 1),
-                    }
-                },
-            )
+            if not _routine_health_check(scope, headers, status):
+                # The path only: a query string can hold something private.
+                access.info(
+                    "%s %s %s",
+                    scope["method"],
+                    scope["path"],
+                    status,
+                    extra={
+                        "fields": {
+                            "method": scope["method"],
+                            "path": scope["path"],
+                            "status": status,
+                            "ms": round((time.perf_counter() - started) * 1000, 1),
+                        }
+                    },
+                )
             _request_id.reset(token)
