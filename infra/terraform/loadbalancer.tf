@@ -36,7 +36,7 @@ resource "aws_route_table_association" "public_b" {
 
 resource "aws_security_group" "alb" {
   name        = "porchlight-alb"
-  description = "HTTP and HTTPS in from anywhere; out only to the API's internal port"
+  description = "HTTP and HTTPS in from anywhere, out only to the API internal port"
   vpc_id      = aws_vpc.main.id
   tags        = { Name = "porchlight-alb" }
 }
