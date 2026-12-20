@@ -1,0 +1,15 @@
+*.log
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
+# The bench's Cognito settings, made from Terraform's output on each
+# laptop (see contract-tests/README.md).
+contract-tests/bench/cognito.env
+
+# The fake IoT Core's throwaway certificate and key, made on each laptop
+# by `python -m harness.fake_iot` (see contract-tests/README.md).
+contract-tests/bench/fake-iot/
