@@ -107,18 +107,30 @@ jobs:
           aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" \
             --task-definition "$REVISION" > /dev/null
 
-          # Up to ten minutes. Stable also after a rollback, so what it
-          # settled on is checked below.
-          aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"
-
-          read -r RUNNING STATE < <(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
-            --query 'services[0].deployments[?status==`PRIMARY`] | [0].[taskDefinition, rolloutState]' \
-            --output text)
-          echo "Running $RUNNING ($STATE)"
-          if [ "$RUNNING" != "$REVISION" ] || [ "$STATE" != "COMPLETED" ]; then
-            echo "::error::The release did not take: ECS is running $RUNNING. See the service's events."
-            exit 1
-          fi
+          # ECS's own verdict on this revision's deployment: COMPLETED, or
+          # FAILED when the circuit breaker rolled it back (and once the
+          # rollback is done the deployment is gone). Not "services-stable":
+          # that's also true after a rollback, and can come seconds before
+          # the verdict, which failed the first release that worked.
+          DEADLINE=$((SECONDS + 15 * 60))
+          while :; do
+            STATE=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
+              --query "services[0].deployments[?taskDefinition=='$REVISION'] | [0].rolloutState" \
+              --output text)
+            case "$STATE" in
+              COMPLETED) break ;;
+              IN_PROGRESS) ;;
+              *)
+                echo "::error::The release did not take ($STATE): ECS rolled back. See the service's events."
+                exit 1 ;;
+            esac
+            if [ "$SECONDS" -gt "$DEADLINE" ]; then
+              echo "::error::Still in progress after 15 minutes. See the service's events."
+              exit 1
+            fi
+            sleep 15
+          done
+          echo "Released $REVISION"
           echo "released=true" >> "$GITHUB_OUTPUT"
 
       - name: Check it from the outside
