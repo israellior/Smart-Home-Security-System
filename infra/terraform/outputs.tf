@@ -11,6 +11,12 @@ output "api_url" {
   value = "https://${local.api_host}"
 }
 
+# For checking the ALB on the API's own name before the DNS record points
+# at it: curl --resolve api.<domain>:443:<one of its addresses> ...
+output "load_balancer_dns_name" {
+  value = aws_lb.api.dns_name
+}
+
 output "github_variables" {
   description = "Set each of these as a variable on the repo's `production` environment."
   value = {

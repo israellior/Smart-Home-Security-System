@@ -115,18 +115,21 @@ resource "aws_ssm_parameter" "log_group" {
 }
 
 # ---------------------------------------------------------------------
-# DNS: api.<domain> -> the Elastic IP.
+# DNS: api.<domain> -> the load balancer, or the Elastic IP.
 #
-# DNS-only (grey cloud), not proxied through Cloudflare. Caddy terminates
-# TLS itself with a Let's Encrypt certificate, and the doorbells' sockets
-# go straight to it. The web app's own record is in web.tf.
+# DNS-only (grey cloud), not proxied through Cloudflare. Behind the ALB,
+# a CNAME to its name and TLS at the ALB (loadbalancer.tf). Without it, an
+# A record to the Elastic IP and TLS at Caddy, with its Let's Encrypt
+# certificate: how it was before the ALB, and the way back to it. The
+# name never changes; it is in every doorbell. The web app's own record is
+# in web.tf.
 # ---------------------------------------------------------------------
 
 resource "cloudflare_dns_record" "api" {
   zone_id = var.cloudflare_zone_id
   name    = local.api_host
-  type    = "A"
-  content = aws_eip.api.public_ip
+  type    = var.api_via_load_balancer ? "CNAME" : "A"
+  content = var.api_via_load_balancer ? aws_lb.api.dns_name : aws_eip.api.public_ip
   ttl     = 300
   proxied = false
 }
