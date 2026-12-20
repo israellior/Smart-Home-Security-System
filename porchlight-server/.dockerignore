@@ -1,0 +1,7 @@
+# Only what the image is built from. Everything else, the contract tests and
+# the local .venv included, stays out of the build.
+*
+!pyproject.toml
+!uv.lock
+!src/
+**/__pycache__
