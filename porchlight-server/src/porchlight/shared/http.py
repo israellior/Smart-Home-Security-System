@@ -4,18 +4,27 @@
 - The security headers that Caddy adds in front of Node today. A load
   balancer adds none, so the server adds them itself.
 - CORS: the app's origin may call the API, as Node's cors() allows.
+- A limit on the size of a request's body, as Node's express.json() has.
+- A log line for every request, with an id (logs.py).
+
+The middleware is a Chain of Responsibility (GoF): each link either
+answers a request itself (CORS answers the browser's preflight question,
+the body limit answers 413) or passes it on to the next.
 """
 
 import logging
 from typing import cast
 
 from fastapi import FastAPI, Request
+from fastapi import HTTPException as FastApiHTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from porchlight.shared.logs import RequestLog
 
 log = logging.getLogger(__name__)
 
@@ -32,14 +41,18 @@ SECURITY_HEADERS = {
 UNEXPECTED = "Something went wrong on the server"
 """Node's words for a 500, which never say what went wrong."""
 
+TOO_LARGE = "That request is too large"
 
-def install(app: FastAPI, *, client_origin: str) -> None:
-    """Gives the app the shared error shape, headers and CORS."""
+
+def install(app: FastAPI, *, client_origin: str, max_body_bytes: int) -> None:
+    """Gives the app the shared error shape, headers, CORS, body limit and request log."""
     app.add_exception_handler(HTTPException, _http_error)
     app.add_exception_handler(RequestValidationError, _invalid_request)
 
-    # The last middleware added runs first, so a request passes through CORS,
-    # then the security headers, then the 500 catcher, and then the route.
+    # The last middleware added runs first. So a request passes through the
+    # log, CORS, the security headers, the 500 catcher and the body limit,
+    # and then reaches the route.
+    app.add_middleware(_BodyLimit, max_bytes=max_body_bytes)
     app.add_middleware(_UnexpectedErrors)
     app.add_middleware(_SecurityHeaders)
     app.add_middleware(
@@ -50,6 +63,7 @@ def install(app: FastAPI, *, client_origin: str) -> None:
         # The only headers the app sends (src/api/client.js).
         allow_headers=["Authorization", "Content-Type"],
     )
+    app.add_middleware(RequestLog)
 
 
 async def _http_error(request: Request, exc: Exception) -> JSONResponse:
@@ -125,3 +139,41 @@ class _UnexpectedErrors:
             # The path only: a query string can hold something private.
             log.exception("Unexpected error on %s %s", scope["method"], scope["path"])
             await JSONResponse({"error": UNEXPECTED}, status_code=500)(scope, receive, send)
+
+
+class _BodyLimit:
+    """Refuses a body over `max_bytes` with a 413, before it is all read.
+
+    A body that says its size (Content-Length) is refused without reading
+    any of it. One that doesn't is counted as it arrives, and refused as soon
+    as it passes the limit: the route asks for the body, and the HTTPException
+    raised here reaches the shared error handler. Neither Uvicorn nor a load
+    balancer limits a body's size, so without this a client could send
+    gigabytes."""
+
+    def __init__(self, app: ASGIApp, *, max_bytes: int) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        declared = dict(scope["headers"]).get(b"content-length")
+        if declared is not None and declared.isdigit() and int(declared) > self.max_bytes:
+            await JSONResponse({"error": TOO_LARGE}, status_code=413)(scope, receive, send)
+            return
+
+        received = 0
+
+        async def counting_receive() -> Message:
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > self.max_bytes:
+                    raise FastApiHTTPException(status_code=413, detail=TOO_LARGE)
+            return message
+
+        await self.app(scope, counting_receive, send)

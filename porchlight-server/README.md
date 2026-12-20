@@ -9,12 +9,22 @@ each route to whichever server owns it. The doorbell doesn't change.
 | Project | What it is |
 | --- | --- |
 | this folder | the server: one codebase and one image, which runs as the **api** (HTTP, and in time the browsers' socket) or the **worker** (the doorbells' inbox, push, the timers) |
-| [`contract-tests`](contract-tests/README.md) | black-box tests of the API, run against Node today and against this server as routes move |
+| [`contract-tests`](contract-tests/README.md) | black-box tests of the API, run against Node alone or against both servers behind a router, as production will be during the move |
 
-So far the server is a skeleton. It has the health check and what every
-answer shares: errors as `{"error": "..."}`, the security headers Caddy adds
-in front of Node, and CORS for the app. Each module's routes arrive when the
-module moves from Node.
+The first module has moved: **Notifications** (`/api/push/*`), the browsers'
+push subscriptions and the test notification. Under it is what every module
+will share:
+
+- sign-in, with Cognito access tokens checked the way Node checks them;
+- the database, the same MongoDB/DocumentDB as Node's, with documents
+  shaped like Node's;
+- rate limits, kept in that database so that every copy counts together;
+- JSON logs with a request id;
+- what every answer shares: errors as `{"error": "..."}`, the security
+  headers Caddy adds in front of Node, CORS for the app, and a 100 KB limit
+  on bodies.
+
+Each other module's routes arrive when the module moves from Node.
 
 ## Tools
 
@@ -32,8 +42,21 @@ uv run porchlight worker     # no jobs yet: waits until Ctrl+C
 ```
 
 Settings come from the environment, with Node's names where Node has the same
-setting (see `src/porchlight/shared/settings.py`). On a laptop the defaults
-are enough.
+setting (see `src/porchlight/shared/settings.py`). The api needs
+`MONGODB_URI`. Everything else has a default or is optional:
+
+| Setting | Without it |
+| --- | --- |
+| `MONGODB_URI` | the api won't start |
+| `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID` (both or neither) | no token is accepted: every route that needs a sign-in answers 401 |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (both or neither), `VAPID_SUBJECT` | push answers 503, "not configured". A key pair that doesn't match stops the api at startup |
+| `CLIENT_ORIGIN` | CORS allows `http://localhost:5173` |
+
+The contract tests' bench has a ready settings file. From this folder:
+
+```sh
+uv run --env-file contract-tests/bench/python.env --env-file contract-tests/bench/cognito.env porchlight api
+```
 
 ## Checks
 
@@ -47,8 +70,19 @@ uv run lint-imports
 uv run pytest
 ```
 
-To run the contract tests against this server instead of Node, start it, then
-run them from `contract-tests` with `PORCHLIGHT_BASE_URL=http://localhost:8000`.
+The tests that touch the database need a MongoDB. They use the contract
+tests' bench (`127.0.0.1:27117`, started by its `compose.yaml`) unless
+`PORCHLIGHT_TEST_MONGODB_URI` names another. Each run makes its own
+database and drops it at the end. With no database, those tests are skipped
+on a laptop. CI sets `PORCHLIGHT_TEST_REQUIRE_MONGODB=1`, so there they fail
+instead. Nothing in the tests reaches the internet: Cognito and the push
+services are fakes, and a delivered notification is decrypted the way a
+browser would decrypt it.
+
+To run the contract tests against both servers, as production will be during
+the move, see [the contract tests' README](contract-tests/README.md). The
+bench's router on `localhost:4500` sends each route to the server that owns
+it.
 
 ## How the code is laid out
 
@@ -59,8 +93,20 @@ src/porchlight/
   worker.py       the worker
   accounts/  doorbells/  events/  liveview/  notifications/  updates/
                   the six modules, one per area of the product
-  shared/         what every module needs and none owns (settings, HTTP answers)
+  shared/         what every module needs and none owns: settings, the
+                  database and HTTP client (resources), rate limits, logs,
+                  and what every HTTP answer shares
 ```
+
+Where a design pattern fits, the docstring names it:
+
+- the middleware is a Chain of Responsibility;
+- `Resources.per_app` keeps one of each service per app, a Singleton
+  without globals;
+- the token checker is a caching Proxy over Cognito's keys;
+- the stores are Repositories;
+- the Cognito call is an Adapter;
+- web push is a Facade over encryption, VAPID and the HTTP call.
 
 `lint-imports` holds the shape in place (the rules are in `pyproject.toml`):
 
@@ -77,7 +123,9 @@ src/porchlight/
 
 ```sh
 docker build -t porchlight-server .
-docker run -p 127.0.0.1:8000:8000 porchlight-server            # the api
+docker run -p 127.0.0.1:8000:8000 \
+  -e MONGODB_URI=mongodb://host.docker.internal:27117/porchlight \
+  porchlight-server                                            # the api
 docker run porchlight-server worker                            # the worker
 ```
 

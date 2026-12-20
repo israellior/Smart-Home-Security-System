@@ -1,9 +1,17 @@
 # Contract tests
 
 Black-box tests of the Porchlight API, run over HTTP against whichever server
-`PORCHLIGHT_BASE_URL` points at. Today that is the Node API in
-`porchlight-backend`. The Python server must pass the same tests before it
-takes over a route.
+`PORCHLIGHT_BASE_URL` points at. During the rewrite there are two ways to
+run them:
+
+- against **Node alone** (`porchlight-backend`, on `localhost:4400`), the
+  server as it was before the move;
+- against **the pair** behind the bench's router (`localhost:4500`). The
+  router sends each route to the server that owns it, using the same path
+  rules as the load balancer in production. Today that means `/api/push/*`
+  goes to Python and everything else to Node.
+
+A module moves only when the whole suite passes against the pair.
 
 On error bodies the tests check the status and the `{"error": "..."}` shape,
 not the wording. The doorbell and the app act on the status; the words can
@@ -59,7 +67,7 @@ those tests stop at who may ask and the "not available" answers.
 | --- | --- |
 | `tests/` | the tests, one file per group, and `conftest.py` with the shared fixtures (`doorbell`, `sockets`, `link`, `build_machine`, `people`) |
 | `harness/` | what the tests share: settings (`bench.py`), requests as a caller (`api.py`), doorbells, people, a doorbell's clips and alerts (`clips.py`), releases as the publish script makes them (`releases.py`), a browser's `/signal` socket (`browser_socket.py`), a doorbell on its link (`doorbell_link.py`) and the fake IoT Core it is heard through (`fake_iot.py`), waiting for what the server does next (`waiting.py`), and the app's common steps (`app.py`) |
-| `bench/` | the bench: Docker services, the Node server's settings, and (not committed) the fake IoT Core's certificate |
+| `bench/` | the bench: Docker services, the router's rules (`Caddyfile`), each server's settings (`node.env`, `python.env`), and, not committed, the fake IoT Core's certificate and the test pool's settings (`cognito.env`) |
 
 ## The bench
 
@@ -83,6 +91,14 @@ Everything runs on your machine, with no AWS account and no secrets:
   address nothing answers at, so nothing reaches AWS. KVS, LiveKit and push
   are off because their settings are missing. It has a test-only release
   token, so the tests can publish releases to it.
+- **the Python server** on `localhost:8000`, configured by
+  `bench/python.env` plus `bench/cognito.env`. It shares the bench's Mongo
+  with Node, as the two servers share DocumentDB in production. Push is off
+  because the keys are missing, the same as on Node.
+- **the router** (`caddy:2.11.9-alpine`) on `127.0.0.1:4500`, which stands
+  in for the load balancer. It sends `/api/push/*` to Python and everything
+  else, including the sockets, to Node (`bench/Caddyfile`). Like the ALB, it
+  adds no `Server` or `Via` header.
 - **people** in the test user pool, a real Cognito pool kept for the tests
   (`infra/terraform/contract-tests.tf`). It costs nothing within Cognito's
   free tier.
@@ -125,7 +141,7 @@ uv run python -m harness.fake_iot
 That writes `bench/fake-iot/cert.pem` and `key.pem`: for 127.0.0.1 only,
 good for a year, and ignored by git. Run it again when it runs out.
 
-### 1. Sign in to AWS, and start Mongo, S3Mock and ElasticMQ
+### 1. Sign in to AWS, and start Mongo, S3Mock, ElasticMQ and the router
 
 The tests make and delete people through Cognito's admin API, and the
 server calls Cognito when someone signs out everywhere or leaves. Both use
@@ -164,13 +180,32 @@ NODE_EXTRA_CA_CERTS="$bench/fake-iot/cert.pem" DOTENV_CONFIG_PATH="$bench/node.e
 It's ready when it prints `Porchlight API listening on http://localhost:4400`,
 after `Device inbox: reading porchlight-device-inbox`.
 
-### 3. Run the tests
+### 3. For the pair: start the Python server
 
-From `porchlight-server/contract-tests`:
+Skip this step to test Node alone. In another terminal, from
+`porchlight-server`:
 
 ```sh
-uv run pytest
+uv run --env-file contract-tests/bench/python.env --env-file contract-tests/bench/cognito.env porchlight api
 ```
+
+It's ready when it logs `Uvicorn running on http://127.0.0.1:8000`. The
+router reaches it there from inside Docker, through `host.docker.internal`.
+
+### 4. Run the tests
+
+From `porchlight-server/contract-tests`, against the pair:
+
+```sh
+PORCHLIGHT_BASE_URL=http://localhost:4500 uv run pytest
+```
+
+```powershell
+$env:PORCHLIGHT_BASE_URL = "http://localhost:4500"; uv run pytest
+```
+
+Against Node alone, leave `PORCHLIGHT_BASE_URL` unset: it defaults to
+`http://localhost:4400`.
 
 The first run makes `.venv` with Python 3.15 and the libraries in `uv.lock`.
 One file: `uv run pytest tests/test_account.py`; one test: add

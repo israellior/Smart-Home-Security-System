@@ -6,7 +6,8 @@ and a deployment changed.
 """
 
 import argparse
-import logging
+
+from porchlight.shared import logs
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -17,7 +18,7 @@ def main(argv: list[str] | None = None) -> None:
         help="api: HTTP and the browsers' socket. worker: the doorbells' inbox, push and the timers.",
     )
     part = parser.parse_args(argv).part
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    logs.configure()
 
     # Imported here, so the worker never loads the web server.
     if part == "api":

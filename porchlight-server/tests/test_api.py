@@ -7,7 +7,7 @@ against Node or this server. These run in-process, without a server."""
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 
 from porchlight.api import create_app
 from porchlight.shared.http import SECURITY_HEADERS, UNEXPECTED
@@ -22,7 +22,7 @@ class Thing(BaseModel):
 
 def _app() -> FastAPI:
     """The api, plus two routes that only tests have: one that fails and one with a body."""
-    app = create_app(Settings(client_origin=APP_ORIGIN))
+    app = create_app(Settings(mongodb_uri=SecretStr("mongodb://unused"), client_origin=APP_ORIGIN))
 
     @app.get("/api/test/fails")
     async def fails() -> None:

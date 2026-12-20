@@ -32,3 +32,13 @@ services:
       - "127.0.0.1:9324:9324"
     volumes:
       - ./elasticmq.conf:/opt/elasticmq.conf:ro
+
+  # Stands in for the load balancer while the backend is rewritten: on
+  # 4500, each path goes to the server that owns it (Caddyfile). Node is
+  # still on 4400 directly, for a run against Node alone.
+  router:
+    image: caddy:2.11.9-alpine
+    ports:
+      - "127.0.0.1:4500:4500"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
