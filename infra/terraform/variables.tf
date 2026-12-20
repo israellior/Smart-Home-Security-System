@@ -56,10 +56,17 @@ variable "monthly_budget_usd" {
 variable "api_via_load_balancer" {
   description = "Point api.<domain> at the load balancer (true) or straight at the server's Elastic IP (false, the way back)."
   type        = bool
-  # false until the ALB has been checked end to end on its own name; then
-  # true. Setting it back to false is the rollback: Caddy's own HTTPS site
-  # on the Elastic IP stays up for exactly that.
-  default = false
+  # true since 2026-12-20, after the ALB was checked end to end on the
+  # API's name. false is the way back: Caddy's own HTTPS site on the
+  # Elastic IP stays up for exactly that (its certificate can't renew
+  # while the name points at the ALB; it lasts until 2027-02-25).
+  #
+  # Changing it is not a plain apply. A to CNAME is a replacement in the
+  # Cloudflare provider (delete, then create), and in the gap a resolver
+  # can cache "no such name" for up to 30 minutes. Change the record's
+  # type and content in place with one Cloudflare API call (PATCH on the
+  # record), then set this and check the plan shows no change.
+  default = true
 }
 
 variable "instance_type" {
