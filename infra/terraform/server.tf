@@ -1,0 +1,447 @@
+# The Python server (porchlight-server) on ECS Fargate: step 4, phase C of
+# the backend rewrite. Its copies sit behind the load balancer
+# (loadbalancer.tf) in their own target group. A module's routes reach it
+# when that module moves; until then only requests that carry the header
+# X-Porchlight-Server: python do, so it can be tried in production first.
+#
+# Who owns what:
+# - Terraform: everything here, the task definition's settings included.
+# - The deploy workflow (.github/workflows/deploy-server.yml): the image.
+#   Each release copies the newest task definition, changes only the
+#   image, registers it and rolls the service onto it. So a settings
+#   change made here reaches the running copies with the next release;
+#   run the workflow by hand to roll it out sooner.
+# - Autoscaling: how many copies run, between 1 and 3.
+#
+# About $11 a month for one copy: 0.25 vCPU and 0.5 GB on Graviton
+# ($7.21) and its public IPv4 address ($3.65). The copies get public
+# addresses instead of a NAT gateway (~$35), but nothing can reach them
+# except the ALB.
+
+locals {
+  server_name     = "porchlight-server"
+  server_cluster  = "porchlight"
+  server_port     = 8000
+  account_id      = data.aws_caller_identity.current.account_id
+  server_svc_arn  = "arn:aws:ecs:${var.region}:${local.account_id}:service/${local.server_cluster}/${local.server_name}"
+  app_param_arn   = "arn:aws:ssm:${var.region}:${local.account_id}:parameter${local.param_prefix}/app"
+  server_secrets  = ["MONGODB_URI", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"]
+  server_test_hdr = "X-Porchlight-Server"
+}
+
+# ---------------------------------------------------------------------
+# Images
+# ---------------------------------------------------------------------
+
+resource "aws_ecr_repository" "server" {
+  name = local.server_name
+
+  # Tags are commit SHAs, as for the Node API's images: a SHA always
+  # means the same image.
+  image_tag_mutability = "IMMUTABLE"
+
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+}
+
+# A rollback is a release of an earlier commit, so its image must still
+# be here. The circuit breaker rolls back to the running revision on its
+# own; ten is plenty beyond that.
+resource "aws_ecr_lifecycle_policy" "server" {
+  repository = aws_ecr_repository.server.name
+  policy = jsonencode({
+    rules = [{
+      rulePriority = 1
+      description  = "Keep the last 10 images"
+      selection = {
+        tagStatus   = "any"
+        countType   = "imageCountMoreThan"
+        countNumber = 10
+      }
+      action = { type = "expire" }
+    }]
+  })
+}
+
+# ---------------------------------------------------------------------
+# Identities. Two roles, as ECS uses them: one for ECS itself while it
+# starts a copy, one for the server's own code.
+# ---------------------------------------------------------------------
+
+# Trusted by ECS's tasks in this account only (the confused deputy, as for
+# IoT Core's role in iam.tf).
+data "aws_iam_policy_document" "ecs_tasks_trust" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["ecs-tasks.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account_id]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = ["arn:aws:ecs:${var.region}:${local.account_id}:*"]
+    }
+  }
+}
+
+# What ECS does to start a copy: pull the image, open its log stream,
+# and read the three secrets into its environment. Nothing the server's
+# code can use.
+resource "aws_iam_role" "server_execution" {
+  name               = "porchlight-server-execution"
+  description        = "ECS starting the Python server: image, logs, its three secrets"
+  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
+}
+
+resource "aws_iam_role_policy" "server_execution" {
+  name = "start-server"
+  role = aws_iam_role.server_execution.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        # Account-wide by design: this call has no resource to scope to.
+        Sid      = "EcrAuth"
+        Effect   = "Allow"
+        Action   = "ecr:GetAuthorizationToken"
+        Resource = "*"
+      },
+      {
+        Sid      = "PullImages"
+        Effect   = "Allow"
+        Action   = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"]
+        Resource = aws_ecr_repository.server.arn
+      },
+      {
+        Sid      = "ShipLogs"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = "${aws_cloudwatch_log_group.app.arn}:*"
+      },
+      {
+        # The three it needs, by name: not the API's other secrets.
+        Sid      = "ReadSecrets"
+        Effect   = "Allow"
+        Action   = "ssm:GetParameters"
+        Resource = [for name in local.server_secrets : "${local.app_param_arn}/${name}"]
+      },
+      {
+        Sid       = "DecryptSecretsViaSsm"
+        Effect    = "Allow"
+        Action    = "kms:Decrypt"
+        Resource  = "*"
+        Condition = { StringEquals = { "kms:ViaService" = "ssm.${var.region}.amazonaws.com" } }
+      }
+    ]
+  })
+}
+
+# The server's own identity, and it has no permissions at all: so far it
+# calls nothing in AWS. It is still who the server is to DocumentDB,
+# which maps this role's ARN to a database user with readWrite on
+# porchlight (MONGODB-AWS, as the Node API logs in; the user is made once
+# by the admin, see porchlight-server/README.md). A module that needs an
+# AWS call adds a policy here when it moves.
+resource "aws_iam_role" "server_task" {
+  name               = "porchlight-server-task"
+  description        = "The Python server itself; DocumentDB maps it to a database user"
+  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
+}
+
+# ---------------------------------------------------------------------
+# Network: only the ALB reaches the copies; they reach out freely
+# (DocumentDB, Cognito, the push services, ECR, CloudWatch, SSM).
+# ---------------------------------------------------------------------
+
+resource "aws_security_group" "server" {
+  name        = local.server_name
+  description = "Python server: in from the ALB only, everything out"
+  vpc_id      = aws_vpc.main.id
+  tags        = { Name = local.server_name }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "server_from_alb" {
+  security_group_id            = aws_security_group.server.id
+  referenced_security_group_id = aws_security_group.alb.id
+  ip_protocol                  = "tcp"
+  from_port                    = local.server_port
+  to_port                      = local.server_port
+}
+
+resource "aws_vpc_security_group_egress_rule" "server_all" {
+  security_group_id = aws_security_group.server.id
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "-1"
+}
+
+resource "aws_vpc_security_group_egress_rule" "alb_to_server" {
+  security_group_id            = aws_security_group.alb.id
+  referenced_security_group_id = aws_security_group.server.id
+  ip_protocol                  = "tcp"
+  from_port                    = local.server_port
+  to_port                      = local.server_port
+}
+
+# The database's second rule, beside the Node server's (database.tf).
+resource "aws_vpc_security_group_ingress_rule" "docdb_from_server" {
+  security_group_id            = aws_security_group.docdb.id
+  referenced_security_group_id = aws_security_group.server.id
+  ip_protocol                  = "tcp"
+  from_port                    = 27017
+  to_port                      = 27017
+}
+
+# ---------------------------------------------------------------------
+# The load balancer's side
+# ---------------------------------------------------------------------
+
+resource "aws_lb_target_group" "server" {
+  name        = local.server_name
+  vpc_id      = aws_vpc.main.id
+  target_type = "ip"
+  protocol    = "HTTP"
+  port        = local.server_port
+
+  # Uvicorn gives open requests 20 seconds on SIGTERM; this lets them
+  # finish before the copy is dropped from the ALB.
+  deregistration_delay = 30
+
+  # Shallow on purpose: a copy that answers is healthy. If the health
+  # check asked the database, a database blip would make every copy
+  # unhealthy at once and ECS would replace them all. A copy that can't
+  # reach the database at all never starts (it makes its indexes first),
+  # so a bad release still fails its deploy.
+  health_check {
+    path                = "/api/health"
+    matcher             = "200"
+    interval            = 15
+    timeout             = 5
+    healthy_threshold   = 2
+    unhealthy_threshold = 3
+  }
+
+  tags = { Name = local.server_name }
+}
+
+# The dark launch: with this header, any request goes to Python; without
+# it, nothing does. Not a secret and not a security boundary - Python
+# checks sign-ins as Node does, and answers 404 for routes it doesn't
+# have. Phase D adds the rule that moves /api/push/* for everyone.
+resource "aws_lb_listener_rule" "server_by_header" {
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 10
+
+  condition {
+    http_header {
+      http_header_name = local.server_test_hdr
+      values           = ["python"]
+    }
+  }
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.server.arn
+  }
+}
+
+# ---------------------------------------------------------------------
+# The service
+# ---------------------------------------------------------------------
+
+resource "aws_ecs_cluster" "main" {
+  name = local.server_cluster
+
+  # Container Insights bills per metric; the ALB's and ECS's own free
+  # metrics are enough for one service.
+  setting {
+    name  = "containerInsights"
+    value = "disabled"
+  }
+}
+
+resource "aws_ecs_task_definition" "server" {
+  family                   = local.server_name
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = 256
+  memory                   = 512
+  execution_role_arn       = aws_iam_role.server_execution.arn
+  task_role_arn            = aws_iam_role.server_task.arn
+
+  runtime_platform {
+    operating_system_family = "LINUX"
+    cpu_architecture        = "ARM64"
+  }
+
+  container_definitions = jsonencode([{
+    name      = "api"
+    image     = "${aws_ecr_repository.server.repository_url}:${var.server_image_tag}"
+    command   = ["api"]
+    essential = true
+
+    portMappings = [{ containerPort = local.server_port, protocol = "tcp" }]
+
+    # Nothing in the image writes to its own files (bytecode is compiled
+    # at build time), so they are read-only: code that got in can't
+    # rewrite the server.
+    readonlyRootFilesystem = true
+    stopTimeout            = 30
+
+    environment = [
+      { name = "PORT", value = tostring(local.server_port) },
+      # The ALB's addresses: Uvicorn takes the client's address from the
+      # X-Forwarded-For they add, reading from the right, and from no one
+      # else.
+      { name = "FORWARDED_ALLOW_IPS", value = aws_vpc.main.cidr_block },
+      { name = "CLIENT_ORIGIN", value = local.app_origin },
+      { name = "COGNITO_USER_POOL_ID", value = aws_cognito_user_pool.users.id },
+      { name = "COGNITO_CLIENT_ID", value = aws_cognito_user_pool_client.app.id },
+    ]
+
+    # The Node API's own parameters, the same values: one database URI
+    # (it carries no password: the login is the task role), and the one
+    # VAPID pair every browser subscribed with.
+    secrets = [for name in local.server_secrets : { name = name, valueFrom = "${local.app_param_arn}/${name}" }]
+
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group         = aws_cloudwatch_log_group.app.name
+        awslogs-region        = var.region
+        awslogs-stream-prefix = "server"
+      }
+    }
+  }])
+}
+
+resource "aws_ecs_service" "server" {
+  name             = local.server_name
+  cluster          = aws_ecs_cluster.main.id
+  task_definition  = aws_ecs_task_definition.server.arn
+  desired_count    = 1
+  launch_type      = "FARGATE"
+  platform_version = "LATEST"
+  propagate_tags   = "SERVICE"
+
+  # No shell into a running copy, as there's no SSH into the server.
+  enable_execute_command = false
+
+  # Rolling: a new copy starts and must be healthy before an old one
+  # stops. A release whose copies keep failing is rolled back to the
+  # last one that worked, on its own.
+  deployment_minimum_healthy_percent = 100
+  deployment_maximum_percent         = 200
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+  health_check_grace_period_seconds = 30
+
+  network_configuration {
+    subnets          = [aws_subnet.public.id, aws_subnet.public_b.id]
+    security_groups  = [aws_security_group.server.id]
+    assign_public_ip = true
+  }
+
+  load_balancer {
+    target_group_arn = aws_lb_target_group.server.arn
+    container_name   = "api"
+    container_port   = local.server_port
+  }
+
+  # The apply waits until the copy is running and healthy, so a broken
+  # first start fails here rather than quietly.
+  wait_for_steady_state = true
+
+  lifecycle {
+    # The image is the workflow's, the count is autoscaling's.
+    ignore_changes = [task_definition, desired_count]
+  }
+
+  # The target group must be attached to the ALB before a service can use it.
+  depends_on = [aws_lb_listener_rule.server_by_header]
+}
+
+# Between 1 and 3 copies, on CPU. One is plenty today; this is the
+# "scales on its own" the rewrite is for.
+resource "aws_appautoscaling_target" "server" {
+  service_namespace  = "ecs"
+  resource_id        = "service/${aws_ecs_cluster.main.name}/${aws_ecs_service.server.name}"
+  scalable_dimension = "ecs:service:DesiredCount"
+  min_capacity       = 1
+  max_capacity       = 3
+}
+
+resource "aws_appautoscaling_policy" "server_cpu" {
+  name               = "porchlight-server-cpu"
+  service_namespace  = aws_appautoscaling_target.server.service_namespace
+  resource_id        = aws_appautoscaling_target.server.resource_id
+  scalable_dimension = aws_appautoscaling_target.server.scalable_dimension
+  policy_type        = "TargetTrackingScaling"
+
+  target_tracking_scaling_policy_configuration {
+    predefined_metric_specification {
+      predefined_metric_type = "ECSServiceAverageCPUUtilization"
+    }
+    target_value       = 60
+    scale_out_cooldown = 60
+    scale_in_cooldown  = 300
+  }
+}
+
+# ---------------------------------------------------------------------
+# Alarms, to the same topic as the rest (alerts.tf)
+# ---------------------------------------------------------------------
+
+resource "aws_cloudwatch_metric_alarm" "server_unhealthy" {
+  alarm_name        = "porchlight-server-unhealthy"
+  alarm_description = "The load balancer sees no healthy Python server for two minutes. Check the porchlight-server service's events and its newest logs (stream prefix server/)."
+
+  namespace   = "AWS/ApplicationELB"
+  metric_name = "HealthyHostCount"
+  dimensions = {
+    LoadBalancer = aws_lb.api.arn_suffix
+    TargetGroup  = aws_lb_target_group.server.arn_suffix
+  }
+  statistic           = "Minimum"
+  period              = 60
+  evaluation_periods  = 2
+  comparison_operator = "LessThanThreshold"
+  threshold           = 1
+  treat_missing_data  = "breaching"
+
+  alarm_actions = [aws_sns_topic.alerts.arn]
+  ok_actions    = [aws_sns_topic.alerts.arn]
+}
+
+# Some 5xx are the server's honest answer (502 when a push service
+# refuses a test notification), so one or two aren't news; more than five
+# in five minutes is.
+resource "aws_cloudwatch_metric_alarm" "server_errors" {
+  alarm_name        = "porchlight-server-errors"
+  alarm_description = "The Python server answered more than five 5xx in five minutes. Read its logs (stream prefix server/) for level ERROR."
+
+  namespace   = "AWS/ApplicationELB"
+  metric_name = "HTTPCode_Target_5XX_Count"
+  dimensions = {
+    LoadBalancer = aws_lb.api.arn_suffix
+    TargetGroup  = aws_lb_target_group.server.arn_suffix
+  }
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 5
+  # No requests, no data: the healthy case while nothing is routed here.
+  treat_missing_data = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.alerts.arn]
+  ok_actions    = [aws_sns_topic.alerts.arn]
+}

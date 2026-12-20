@@ -1,0 +1,132 @@
+# Builds the Python server's image and releases it on ECS.
+#
+# Runs on pushes to main that touch the server (not its contract tests),
+# and on demand. Like deploy-api.yml it holds no AWS keys: an OIDC token
+# for this run, accepted only from the `production` environment.
+#
+# A release copies the service's newest task definition, changes only the
+# image, registers it and rolls the service onto it. Everything else in the
+# task definition is Terraform's (infra/terraform/server.tf), so a change
+# there goes out with the next release - or now, with "Run workflow".
+#
+# ECS rolls: a new copy must be healthy behind the load balancer before
+# the old one stops, and a release whose copies keep failing is rolled
+# back to the last one that worked. This job then fails, so a rollback is
+# never mistaken for a release.
+name: Deploy server
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - porchlight-server/**
+      - "!porchlight-server/contract-tests/**"
+      - .github/workflows/deploy-server.yml
+  workflow_dispatch:
+
+# One release at a time, never cancelled halfway.
+concurrency:
+  group: deploy-server-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CLUSTER: porchlight
+  SERVICE: porchlight-server
+  FAMILY: porchlight-server
+
+jobs:
+  deploy:
+    # arm64, like the Fargate copies, so the image is native.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      id-token: write # the OIDC token AWS trades for credentials
+
+    steps:
+      # Pinned to commits, as in deploy-api.yml: this job holds credentials
+      # to production.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@03f1aad4c6c7ffd436567f42f9384779290529bd # v2.1.7
+
+      - name: Build and push the image
+        id: image
+        env:
+          REPOSITORY: ${{ steps.ecr.outputs.registry }}/porchlight-server
+        run: |
+          IMAGE="$REPOSITORY:$GITHUB_SHA"
+          echo "uri=$IMAGE" >> "$GITHUB_OUTPUT"
+          # Tags are immutable, so a re-run of the same commit finds its
+          # image already there. Reuse it rather than fail the push.
+          if aws ecr describe-images --repository-name porchlight-server \
+               --image-ids imageTag="$GITHUB_SHA" > /dev/null 2>&1; then
+            echo "Image for $GITHUB_SHA already in ECR - reusing it"
+            exit 0
+          fi
+          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t "$IMAGE" porchlight-server
+          docker push "$IMAGE"
+
+      - name: Release on ECS
+        id: release
+        env:
+          IMAGE: ${{ steps.image.outputs.uri }}
+        run: |
+          # The very first image is pushed before Terraform creates the
+          # service, which then starts from it (server_image_tag).
+          STATUS=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
+            --query 'services[0].status' --output text 2>/dev/null || echo NONE)
+          if [ "$STATUS" != "ACTIVE" ]; then
+            echo "No service yet: the image is pushed, nothing to release"
+            echo "released=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # The newest revision, image swapped, minus what ECS fills in.
+          aws ecs describe-task-definition --task-definition "$FAMILY" --query taskDefinition \
+            | jq --arg image "$IMAGE" '
+                .containerDefinitions[0].image = $image
+                | del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
+                      .compatibilities, .registeredAt, .registeredBy, .deregisteredAt)' \
+            > task-definition.json
+          REVISION=$(aws ecs register-task-definition --cli-input-json file://task-definition.json \
+            --query taskDefinition.taskDefinitionArn --output text)
+          echo "Registered $REVISION"
+
+          aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" \
+            --task-definition "$REVISION" > /dev/null
+
+          # Up to ten minutes. Stable also after a rollback, so what it
+          # settled on is checked below.
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"
+
+          read -r RUNNING STATE < <(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
+            --query 'services[0].deployments[?status==`PRIMARY`] | [0].[taskDefinition, rolloutState]' \
+            --output text)
+          echo "Running $RUNNING ($STATE)"
+          if [ "$RUNNING" != "$REVISION" ] || [ "$STATE" != "COMPLETED" ]; then
+            echo "::error::The release did not take: ECS is running $RUNNING. See the service's events."
+            exit 1
+          fi
+          echo "released=true" >> "$GITHUB_OUTPUT"
+
+      - name: Check it from the outside
+        if: steps.release.outputs.released == 'true'
+        run: |
+          # Through the load balancer with the test header, which sends any
+          # request to Python. Only Python answers with X-Request-Id, so this
+          # shows the answer came from it and not from Node.
+          curl -fsS --retry 5 --retry-delay 3 --retry-all-errors -D headers.txt \
+            -H "X-Porchlight-Server: python" "${{ vars.API_URL }}/api/health"
+          grep -qi '^x-request-id:' headers.txt

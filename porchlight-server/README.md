@@ -132,3 +132,41 @@ docker run porchlight-server worker                            # the worker
 CI builds it for arm64 (Graviton), the architecture it will run on. It runs
 as an unprivileged user, holds no source or build tools, and stops cleanly on
 SIGTERM, the way ECS stops a task. Open requests get 20 seconds to finish.
+It also carries AWS's CA bundle for DocumentDB's TLS (`certs/`), at the same
+path as in Node's image, so both servers use the one `MONGODB_URI`.
+
+## In production
+
+The api runs on ECS Fargate (arm64, 0.25 vCPU and 0.5 GB), 1 to 3 copies on
+CPU, behind the same load balancer as Node (`infra/terraform/server.tf`).
+Until a module moves, only requests with the header `X-Porchlight-Server:
+python` reach it, so it can be tried in production first:
+
+```sh
+curl -i -H "X-Porchlight-Server: python" https://api.porchl.stream/api/health
+```
+
+An answer with `X-Request-Id` is Python's; Node sends no such header.
+
+- **Releases** are `.github/workflows/deploy-server.yml`, on every push to
+  `main` that touches this folder (not the contract tests). It builds the
+  image, copies the newest task definition with only the image changed, and
+  rolls the service onto it. A new copy has to be healthy before the old one
+  stops; if new copies keep failing, ECS rolls back and the job fails.
+  Everything else in the task definition is Terraform's, and goes out with
+  the next release (or "Run workflow").
+- **Settings** come from the task definition: plain values from Terraform,
+  and `MONGODB_URI` and the VAPID pair from Node's own SSM parameters.
+- **Logs** go to the `/porchlight/prod` log group, streams `server/...`,
+  one JSON line per request with its request id. The ALB's trace id is
+  used when there is one, so a request can be followed from the ALB's logs.
+- **The database login** is the task role, `porchlight-server-task`, through
+  MONGODB-AWS, as Node logs in with its instance role. DocumentDB needs a
+  user for the role, made once with the admin login:
+
+  ```sh
+  uv run --no-project --with pymongo python infra/scripts/docdb_iam_user.py porchlight-server-task
+  ```
+
+  (from the repo root, signed in with `aws login`; see the script for how it
+  reaches the database).
