@@ -21,6 +21,12 @@ _request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 
 access = logging.getLogger("porchlight.access")
 
+QUIETED = ("httpx2", "httpcore2")
+"""The HTTP client's loggers. httpx2 logs every request it makes with the
+full URL, and for web push that URL is the subscription's endpoint, which
+names one browser; such addresses stay out of the log. Their warnings still
+come through."""
+
 
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
@@ -42,7 +48,8 @@ class JsonFormatter(logging.Formatter):
 
 
 def configure(level: int = logging.INFO) -> None:
-    """Sends every logger, Uvicorn's included, to stdout as JSON."""
+    """Sends every logger, Uvicorn's included, to stdout as JSON, the HTTP
+    client's at warnings and above (QUIETED)."""
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter())
     root = logging.getLogger()
@@ -51,6 +58,8 @@ def configure(level: int = logging.INFO) -> None:
     for name in ("uvicorn", "uvicorn.error"):
         logging.getLogger(name).handlers.clear()
         logging.getLogger(name).propagate = True
+    for name in QUIETED:
+        logging.getLogger(name).setLevel(max(level, logging.WARNING))
 
 
 def _routine_health_check(scope: Scope, headers: dict[bytes, bytes], status: int) -> bool:
