@@ -230,10 +230,10 @@ resource "aws_lb_target_group" "server" {
   tags = { Name = local.server_name }
 }
 
-# The dark launch: with this header, any request goes to Python; without
-# it, nothing does. Not a secret and not a security boundary - Python
-# checks sign-ins as Node does, and answers 404 for routes it doesn't
-# have. Phase D adds the rule that moves /api/push/* for everyone.
+# The dark launch: with this header, any request goes to Python, so a
+# module can be tried in production before it moves. Not a secret and not
+# a security boundary - Python checks sign-ins as Node does, and answers
+# 404 for routes it doesn't have.
 resource "aws_lb_listener_rule" "server_by_header" {
   listener_arn = aws_lb_listener.https.arn
   priority     = 10
@@ -248,6 +248,47 @@ resource "aws_lb_listener_rule" "server_by_header" {
   action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.server.arn
+  }
+}
+
+# Notifications, the first module to move (step 4, phase D): this share of
+# /api/push/* goes to Python, the rest to Node, request by request (no
+# stickiness: the routes keep nothing between requests, and both servers
+# read and write the same subscriptions). Node keeps its push routes until
+# the move is trusted, so the way back is push_to_python_percent = 0 and
+# an apply, which takes effect within seconds.
+#
+# The ALB doesn't fail over between weighted groups: a share whose group
+# has no healthy copy fails until ECS replaces it (~1 minute; the
+# server_unhealthy alarm). At 100 that's the one copy, as Node is one
+# server.
+resource "aws_lb_listener_rule" "push_routes" {
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 20
+
+  condition {
+    path_pattern {
+      values = ["/api/push/*"]
+    }
+  }
+
+  action {
+    type = "forward"
+    forward {
+      target_group {
+        arn    = aws_lb_target_group.server.arn
+        weight = var.push_to_python_percent
+      }
+      target_group {
+        arn    = aws_lb_target_group.node.arn
+        weight = 100 - var.push_to_python_percent
+      }
+      # As AWS stores it when off, so the plan stays clean.
+      stickiness {
+        enabled  = false
+        duration = 1
+      }
+    }
   }
 }
 

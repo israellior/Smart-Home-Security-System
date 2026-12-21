@@ -148,6 +148,12 @@ curl -i -H "X-Porchlight-Server: python" https://api.porchl.stream/api/health
 
 An answer with `X-Request-Id` is Python's; Node sends no such header.
 
+A module that has moved gets a rule of its own. Notifications' routes,
+`/api/push/*`, go to Python in the share `push_to_python_percent` sets
+(Terraform), and to Node otherwise. Node keeps those routes until the move
+is trusted: setting the share to 0 and applying is the way back, in
+seconds.
+
 - **Releases** are `.github/workflows/deploy-server.yml`, on every push to
   `main` that touches this folder (not the contract tests). It builds the
   image, copies the newest task definition with only the image changed, and
@@ -161,7 +167,9 @@ An answer with `X-Request-Id` is Python's; Node sends no such header.
   one JSON line per request with its request id. The ALB's trace id is
   used when there is one, so a request can be followed from the ALB's logs.
   The ALB's own health checks are left out unless one fails, as Caddy
-  leaves them out of Node's log.
+  leaves them out of Node's log. The HTTP client logs only warnings: its
+  line for each request has the full URL, and a push endpoint names one
+  browser.
 - **The database login** is the task role, `porchlight-server-task`, through
   MONGODB-AWS, as Node logs in with its instance role. DocumentDB needs a
   user for the role, made once with the admin login:

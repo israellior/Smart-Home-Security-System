@@ -84,3 +84,17 @@ variable "server_image_tag" {
   # workflow pushed, before the service was created.
   default = "fcb536b797e036fd9a9b795d7b820557b33a7db7"
 }
+
+variable "push_to_python_percent" {
+  description = "The share of /api/push/* requests (0-100) the load balancer sends to the Python server; the rest go to Node."
+  type        = number
+  # Step 4, phase D: 10 on 2026-12-20 to check the split (36 of 400 test
+  # requests went to Python), then 100. 0 is the way back while Node
+  # still has the routes (server.tf, push_routes).
+  default = 100
+
+  validation {
+    condition     = var.push_to_python_percent >= 0 && var.push_to_python_percent <= 100 && floor(var.push_to_python_percent) == var.push_to_python_percent
+    error_message = "A whole number from 0 to 100."
+  }
+}
