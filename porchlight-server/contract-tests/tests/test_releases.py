@@ -16,13 +16,17 @@ bench's own settings, which a real server refuses (see `bench.RELEASE_TOKEN`).
 Not tested: a server never given a token answers 503 to publishing, so it has
 no publish endpoint rather than an open one (the bench has a token). And
 `{"release": null}` before anything is published, which only a fresh bench
-shows. Publishing an older version again does not roll the fleet back today,
-though the script says it does; that is a decision for the new server, so it
-is not pinned either way.
+shows.
+
+Rolling the fleet back (quirk 10): the script and Node's model say publishing
+an older version again does it, and in Node it doesn't (registering again is a
+409, publishing again changes nothing). The new server does it, and those
+tests run where PORCHLIGHT_ROLLBACK is true; Node's answer isn't pinned.
 """
 
 import pytest
 
+from harness import bench
 from harness.api import api, expect, expect_error
 from harness.clips import put
 from harness.people import Person
@@ -259,3 +263,35 @@ def test_a_bundle_of_another_size_is_not_published(build_machine, person):
 
     expect_error(publish(build_machine, body["version"]), 409)
     assert latest_version(person) != body["version"]
+
+
+# Rolling the fleet back (quirk 10): the new server only
+
+rolls_back = pytest.mark.skipif(not bench.ROLLBACK, reason="only on a server that rolls back (quirk 10)")
+
+
+@rolls_back
+def test_publishing_an_older_version_again_makes_it_the_latest(build_machine, person):
+    older = published(build_machine)
+    published(build_machine)
+
+    expect(publish(build_machine, older["version"]), 200)
+
+    assert latest_version(person) == older["version"]
+
+
+@rolls_back
+def test_the_script_run_again_for_a_published_version_rolls_back_to_it(build_machine, person):
+    """What publish-release.sh does: register (the same bundle, so a grant),
+    upload it again, publish."""
+    data = bundle()
+    body = uploaded(build_machine, data, notes="Faster live view")
+    expect(publish(build_machine, body["version"]), 200)
+    published(build_machine)
+
+    grant = expect(register(build_machine, body), 200)
+    assert put(grant, data) == 200
+    expect(publish(build_machine, body["version"]), 200)
+
+    shown = latest(person)
+    assert (shown["version"], shown["notes"]) == (body["version"], "Faster live view")

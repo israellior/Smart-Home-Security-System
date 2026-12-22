@@ -25,7 +25,7 @@ locals {
   account_id      = data.aws_caller_identity.current.account_id
   server_svc_arn  = "arn:aws:ecs:${var.region}:${local.account_id}:service/${local.server_cluster}/${local.server_name}"
   app_param_arn   = "arn:aws:ssm:${var.region}:${local.account_id}:parameter${local.param_prefix}/app"
-  server_secrets  = ["MONGODB_URI", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"]
+  server_secrets  = ["MONGODB_URI", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "RELEASE_TOKEN"]
   server_test_hdr = "X-Porchlight-Server"
 }
 
@@ -92,11 +92,11 @@ data "aws_iam_policy_document" "ecs_tasks_trust" {
 }
 
 # What ECS does to start a copy: pull the image, open its log stream,
-# and read the three secrets into its environment. Nothing the server's
+# and read its secrets (server_secrets) into its environment. Nothing the server's
 # code can use.
 resource "aws_iam_role" "server_execution" {
   name               = "porchlight-server-execution"
-  description        = "ECS starting the Python server: image, logs, its three secrets"
+  description        = "ECS starting the Python server: image, logs, its secrets"
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
 }
 
@@ -126,7 +126,7 @@ resource "aws_iam_role_policy" "server_execution" {
         Resource = "${aws_cloudwatch_log_group.app.arn}:*"
       },
       {
-        # The three it needs, by name: not the API's other secrets.
+        # The ones it needs, by name: not the API's other secrets.
         Sid      = "ReadSecrets"
         Effect   = "Allow"
         Action   = "ssm:GetParameters"
@@ -143,8 +143,7 @@ resource "aws_iam_role_policy" "server_execution" {
   })
 }
 
-# The server's own identity, and it has no permissions at all: so far it
-# calls nothing in AWS. It is still who the server is to DocumentDB,
+# The server's own identity. It is who the server is to DocumentDB,
 # which maps this role's ARN to a database user with readWrite on
 # porchlight (MONGODB-AWS, as the Node API logs in; the user is made once
 # by the admin, see porchlight-server/README.md). A module that needs an
@@ -153,6 +152,42 @@ resource "aws_iam_role" "server_task" {
   name               = "porchlight-server-task"
   description        = "The Python server itself; DocumentDB maps it to a database user"
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
+}
+
+# Updates' catalogue (step 4, module 2): signing the publish script's
+# upload grant for one bundle, and reading a bundle's size before it's
+# published. The software bundles only (releases/), not the clips or the
+# photos beside them in the bucket. Node signs with the storage user's key
+# (iam.tf) because its two-hour download links must outlive the signer's
+# credentials; the catalogue's grants last 15 minutes, and the SDK renews
+# the role's credentials 15 minutes before they end.
+resource "aws_iam_role_policy" "server_task_bundles" {
+  name = "release-bundles"
+  role = aws_iam_role.server_task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        # A signed URL carries the signer's permissions, so signing the
+        # upload needs PutObject; a bundle's size is a HeadObject, which is
+        # GetObject.
+        Sid      = "Bundles"
+        Effect   = "Allow"
+        Action   = ["s3:PutObject", "s3:GetObject"]
+        Resource = "${aws_s3_bucket.storage.arn}/releases/*"
+      },
+      {
+        # Not for listing anything. Without it S3 answers 403 instead of
+        # 404 for a bundle not uploaded yet, and publishing before the
+        # upload has to be a 409, not an error. (A prefix condition can't
+        # narrow it: a HeadObject has no prefix to match.)
+        Sid      = "MissingIsNotFound"
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = aws_s3_bucket.storage.arn
+      }
+    ]
+  })
 }
 
 # ---------------------------------------------------------------------
@@ -292,6 +327,42 @@ resource "aws_lb_listener_rule" "push_routes" {
   }
 }
 
+# Updates' catalogue, the second module to move (step 4, module 2): the
+# build machine's publishing and the app's latest release. Publishing is
+# a few requests a month, so no split to watch: 0 or 100. Node keeps its
+# release routes until the move is trusted, so the way back is
+# releases_to_python_percent = 0 and an apply. A doorbell's update
+# (/api/devices/:id/update) stays with Node, as the rest of the rollout.
+resource "aws_lb_listener_rule" "release_routes" {
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 30
+
+  condition {
+    path_pattern {
+      values = ["/api/releases", "/api/releases/*"]
+    }
+  }
+
+  action {
+    type = "forward"
+    forward {
+      target_group {
+        arn    = aws_lb_target_group.server.arn
+        weight = var.releases_to_python_percent
+      }
+      target_group {
+        arn    = aws_lb_target_group.node.arn
+        weight = 100 - var.releases_to_python_percent
+      }
+      # As AWS stores it when off, so the plan stays clean.
+      stickiness {
+        enabled  = false
+        duration = 1
+      }
+    }
+  }
+}
+
 # ---------------------------------------------------------------------
 # The service
 # ---------------------------------------------------------------------
@@ -344,6 +415,9 @@ resource "aws_ecs_task_definition" "server" {
       { name = "CLIENT_ORIGIN", value = local.app_origin },
       { name = "COGNITO_USER_POOL_ID", value = aws_cognito_user_pool.users.id },
       { name = "COGNITO_CLIENT_ID", value = aws_cognito_user_pool_client.app.id },
+      # Where the doorbells' software bundles go (releases/), and its region.
+      { name = "STORAGE_BUCKET", value = aws_s3_bucket.storage.bucket },
+      { name = "AWS_REGION", value = var.region },
     ]
 
     # The Node API's own parameters, the same values: one database URI

@@ -23,6 +23,13 @@
 		reverse_proxy host.docker.internal:8000
 	}
 
+	# Updates' catalogue (releases): the Python server. A doorbell's update
+	# (/api/devices/:id/update) stays with Node.
+	@releases path /api/releases /api/releases/*
+	handle @releases {
+		reverse_proxy host.docker.internal:8000
+	}
+
 	# Everything else, the browsers' and doorbells' sockets included: Node.
 	handle {
 		reverse_proxy host.docker.internal:4400

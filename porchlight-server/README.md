@@ -11,9 +11,13 @@ each route to whichever server owns it. The doorbell doesn't change.
 | this folder | the server: one codebase and one image, which runs as the **api** (HTTP, and in time the browsers' socket) or the **worker** (the doorbells' inbox, push, the timers) |
 | [`contract-tests`](contract-tests/README.md) | black-box tests of the API, run against Node alone or against both servers behind a router, as production will be during the move |
 
-The first module has moved: **Notifications** (`/api/push/*`), the browsers'
-push subscriptions and the test notification. Under it is what every module
-will share:
+Two modules have moved: **Notifications** (`/api/push/*`), the browsers'
+push subscriptions and the test notification; and **Updates' catalogue**
+(`/api/releases`), the build machine publishing the doorbells' software and
+the app reading the latest. Here, publishing an older version again rolls the
+fleet back to it, as the publish script has always promised (Node's quirk 10).
+The rest of Updates, a doorbell's update itself, stays with Node until the
+doorbells' inbox moves. Under them is what every module will share:
 
 - sign-in, with Cognito access tokens checked the way Node checks them;
 - the database, the same MongoDB/DocumentDB as Node's, with documents
@@ -50,6 +54,8 @@ setting (see `src/porchlight/shared/settings.py`). The api needs
 | `MONGODB_URI` | the api won't start |
 | `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID` (both or neither) | no token is accepted: every route that needs a sign-in answers 401 |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (both or neither), `VAPID_SUBJECT` | push answers 503, "not configured". A key pair that doesn't match stops the api at startup |
+| `RELEASE_TOKEN` | publishing answers 503, "not configured" |
+| `STORAGE_BUCKET`, with `AWS_REGION` or `STORAGE_ENDPOINT` (a stand-in such as the bench's S3Mock) | registering a release answers 503. `STORAGE_ACCESS_KEY_ID` and `STORAGE_SECRET_ACCESS_KEY` (both or neither) sign for a stand-in; without them the SDK finds its own, the task role on ECS |
 | `CLIENT_ORIGIN` | CORS allows `http://localhost:5173` |
 
 The contract tests' bench has a ready settings file. From this folder:
@@ -105,7 +111,8 @@ Where a design pattern fits, the docstring names it:
   without globals;
 - the token checker is a caching Proxy over Cognito's keys;
 - the stores are Repositories;
-- the Cognito call is an Adapter;
+- the Cognito call is an Adapter, and so is the bucket behind the release
+  catalogue;
 - web push is a Facade over encryption, VAPID and the HTTP call.
 
 `lint-imports` holds the shape in place (the rules are in `pyproject.toml`):
@@ -152,7 +159,8 @@ A module that has moved gets a rule of its own. Notifications' routes,
 `/api/push/*`, go to Python in the share `push_to_python_percent` sets
 (Terraform), and to Node otherwise. Node keeps those routes until the move
 is trusted: setting the share to 0 and applying is the way back, in
-seconds.
+seconds. Updates' catalogue, `/api/releases` and `/api/releases/*`, works
+the same way with `releases_to_python_percent`, which is 0 or 100.
 
 - **Releases** are `.github/workflows/deploy-server.yml`, on every push to
   `main` that touches this folder (not the contract tests). It builds the
@@ -162,7 +170,9 @@ seconds.
   Everything else in the task definition is Terraform's, and goes out with
   the next release (or "Run workflow").
 - **Settings** come from the task definition: plain values from Terraform,
-  and `MONGODB_URI` and the VAPID pair from Node's own SSM parameters.
+  and `MONGODB_URI`, the VAPID pair and `RELEASE_TOKEN` from Node's own SSM
+  parameters. The task role may sign uploads to, and read, the bucket's
+  `releases/` and nothing else in it.
 - **Logs** go to the `/porchlight/prod` log group, streams `server/...`,
   one JSON line per request with its request id. The ALB's trace id is
   used when there is one, so a request can be followed from the ALB's logs.
