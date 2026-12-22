@@ -98,3 +98,17 @@ variable "push_to_python_percent" {
     error_message = "A whole number from 0 to 100."
   }
 }
+
+variable "releases_to_python_percent" {
+  description = "The share of /api/releases requests (0 or 100) the load balancer sends to the Python server; the rest go to Node."
+  type        = number
+  # Step 4, module 2: 0 while the Python server is tried through the test
+  # header, then 100. 0 is the way back while Node still has the routes
+  # (server.tf, release_routes).
+  default = 0
+
+  validation {
+    condition     = contains([0, 100], var.releases_to_python_percent)
+    error_message = "0 or 100: publishing is too rare to split."
+  }
+}

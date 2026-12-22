@@ -197,11 +197,11 @@ router reaches it there from inside Docker, through `host.docker.internal`.
 From `porchlight-server/contract-tests`, against the pair:
 
 ```sh
-PORCHLIGHT_BASE_URL=http://localhost:4500 uv run pytest
+PORCHLIGHT_BASE_URL=http://localhost:4500 PORCHLIGHT_ROLLBACK=true uv run pytest
 ```
 
 ```powershell
-$env:PORCHLIGHT_BASE_URL = "http://localhost:4500"; uv run pytest
+$env:PORCHLIGHT_BASE_URL = "http://localhost:4500"; $env:PORCHLIGHT_ROLLBACK = "true"; uv run pytest
 ```
 
 Against Node alone, leave `PORCHLIGHT_BASE_URL` unset: it defaults to
@@ -291,6 +291,7 @@ All are environment variables; set them only to change a default.
 | `PORCHLIGHT_FAKE_IOT_DIR` | `bench/fake-iot` | the fake IoT Core's certificate and key |
 | `PORCHLIGHT_VIDEO` | `false` | `true` when the server has live video (Kinesis Video Streams) |
 | `PORCHLIGHT_PUSH` | `false` | `true` when the server has the keys to send browser notifications |
+| `PORCHLIGHT_ROLLBACK` | `false` | `true` when publishing an older version again rolls the fleet back (quirk 10): the new server, so the pair |
 | `PORCHLIGHT_RELEASE_TOKEN` | from `bench/node.env` | the token for publishing releases. Never a real server's: a release published there is offered to every doorbell on it |
 | `PORCHLIGHT_CLIENT_ORIGIN` | `http://localhost:5173` | the app's origin, the one the API allows for CORS |
 | `PORCHLIGHT_BENCH_ENV` | `bench/cognito.env` | the file the next three come from when not set |

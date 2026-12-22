@@ -35,6 +35,7 @@ def create_app(
         async with open_resources(settings, http_transport=http_transport) as resources:
             await RateLimits(resources.db).prepare()
             await notifications.start(resources)
+            await updates.start(resources)
             app.state.resources = resources
             yield
 

@@ -1,7 +1,8 @@
 """The server's settings, read from the environment once.
 
 Names match the Node server's where both have the setting (CLIENT_ORIGIN,
-PORT, MONGODB_URI, COGNITO_*, VAPID_*), so one place's configuration means
+PORT, MONGODB_URI, COGNITO_*, VAPID_*, RELEASE_TOKEN, STORAGE_*,
+AWS_REGION), so one place's configuration means
 the same thing to either server. Case doesn't matter: CLIENT_ORIGIN and
 client_origin are the same setting.
 """
@@ -58,12 +59,43 @@ class Settings(BaseSettings):
     vapid_subject: str | None = None
     """Who the push services may contact about our traffic. CLIENT_ORIGIN if unset, as in Node."""
 
+    release_token: SecretStr | None = None
+    """What the build machine's publish script sends to register and publish
+    a release. Without it publishing answers 503: no publish endpoint at all,
+    rather than an open one."""
+
+    storage_bucket: str | None = None
+    """The bucket the doorbells' software bundles go to (under releases/),
+    shared with Node's clips and photos. Without it (or without a region or
+    an endpoint) registering a release answers 503."""
+
+    aws_region: str | None = None
+    """The bucket's region."""
+
+    storage_endpoint: str | None = None
+    """Only for an S3 stand-in, such as the bench's S3Mock. Unset in
+    production, which means Amazon S3."""
+
+    storage_access_key_id: str | None = None
+    """A key to sign with, for a stand-in. Both, or neither: without them the
+    SDK finds its own, which on ECS is the task role."""
+
+    storage_secret_access_key: SecretStr | None = None
+
+    @property
+    def storage_configured(self) -> bool:
+        return self.storage_bucket is not None and (self.aws_region or self.storage_endpoint) is not None
+
     @model_validator(mode="after")
     def _pairs_go_together(self) -> Self:
         if (self.cognito_user_pool_id is None) != (self.cognito_client_id is None):
             raise ValueError("COGNITO_USER_POOL_ID and COGNITO_CLIENT_ID go together: set both, or neither.")
         if (self.vapid_public_key is None) != (self.vapid_private_key is None):
             raise ValueError("VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY go together: set both, or neither.")
+        if (self.storage_access_key_id is None) != (self.storage_secret_access_key is None):
+            raise ValueError(
+                "STORAGE_ACCESS_KEY_ID and STORAGE_SECRET_ACCESS_KEY go together: set both, or neither."
+            )
         return self
 
 

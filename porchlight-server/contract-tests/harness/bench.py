@@ -76,6 +76,10 @@ VIDEO = _setting("PORCHLIGHT_VIDEO", "false").lower() == "true"
 PUSH = _setting("PORCHLIGHT_PUSH", "false").lower() == "true"
 """Whether the server under test has the keys to send browser notifications. The Node bench does not."""
 
+ROLLBACK = _setting("PORCHLIGHT_ROLLBACK", "false").lower() == "true"
+"""Whether publishing an older version again makes it the latest, rolling the
+fleet back (quirk 10). The new server does; Node does not."""
+
 RELEASE_TOKEN = _setting("PORCHLIGHT_RELEASE_TOKEN", _NODE.get("RELEASE_TOKEN"))
 """What the build machine's publish script sends to publish a release. By
 default the bench's own, from `bench/node.env`, which a real server refuses.
