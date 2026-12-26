@@ -1,21 +1,32 @@
 """Notifications: browser push. The public key, each browser's
 subscription and the test notification (Node's /api/push), moved first, on
-2026-12-20. Sending a doorbell's alerts moves with Events, from Node's
-inbox reader, and then runs in the worker.
+2026-12-20. Pushing an alert moved with Events (2026-12-25) for the events
+this server stores: one raised in the app, a clip confirmed before its alert,
+a kind raised by a confirm. Alerts from Node's inbox reader are still pushed
+by Node, with the same rules; they move with the inbox, to the worker.
 
 Other modules use only what this file exports. The package's other files are
 private (named _like_this.py), and `lint-imports` checks that.
 """
 
+from porchlight.notifications._alerts import Alert, send_alert
 from porchlight.notifications._routes import router, web_push
+from porchlight.shared.database import ensure_index
 from porchlight.shared.resources import Resources
 
 
 async def start(r: Resources) -> None:
     """Run once when the api starts. Builds the push sender now rather than
     on the first request, so a key pair that doesn't match stops the server
-    at once (and a deploy rolls back) instead of failing on the first test."""
+    at once (and a deploy rolls back) instead of failing on the first test.
+    And the delivery log's indexes, as Node's Mongoose makes them: newest
+    first per person, and gone after 30 days."""
     r.per_app(web_push)
+    deliveries = r.db["notificationdeliveries"]
+    await ensure_index(deliveries, [("user", 1), ("createdAt", -1)], name="user_1_createdAt_-1")
+    await ensure_index(
+        deliveries, [("createdAt", 1)], name="createdAt_1", expireAfterSeconds=30 * 24 * 60 * 60
+    )
 
 
-__all__ = ["router", "start"]
+__all__ = ["Alert", "router", "send_alert", "start"]

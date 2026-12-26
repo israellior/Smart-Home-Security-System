@@ -30,6 +30,17 @@
 		reverse_proxy host.docker.internal:8000
 	}
 
+	# Events: the Python server. The Activity list, saving and playback
+	# under a doorbell, and the doorbell's clip upload. Its recordings
+	# (/record, /recordings) stay with Node, with Live view.
+	@events path_regexp ^/api/devices/[^/]+/events(/.*)?$
+	handle @events {
+		reverse_proxy host.docker.internal:8000
+	}
+	handle /api/clips/* {
+		reverse_proxy host.docker.internal:8000
+	}
+
 	# Everything else, the browsers' and doorbells' sockets included: Node.
 	handle {
 		reverse_proxy host.docker.internal:4400

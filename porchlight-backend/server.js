@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import { createApp } from './src/app.js';
 import { connectDB, ensureIndexes } from './src/config/db.js';
 import { attachSignaling } from './src/signaling/index.js';
+import { startNews, stopNews } from './src/signaling/news.js';
 import { checkClockSkew } from './src/config/media.js';
 import { startRetentionSweep } from './src/services/events/retention.js';
 import { startUpdateSchedule } from './src/services/updates/index.js';
@@ -28,6 +29,9 @@ async function main() {
   // cannot drift apart in deployment.
   const server = createServer(app);
   const wss = attachSignaling(server);
+  // Live news from the Python server, for these sockets. Only with
+  // REDIS_URL; see src/signaling/news.js.
+  startNews();
 
   server.listen(PORT, () => {
     console.log(`Porchlight API listening on http://localhost:${PORT}`);
@@ -80,6 +84,7 @@ function shutdown(server, wss, signal) {
   // does not finish is not deleted, so it waits in the queue for the next
   // process - nothing a doorbell said is lost to a deploy.
   const inboxStopped = stopDeviceInbox();
+  const newsStopped = stopNews();
 
   // Stops accepting, and fires the callback once every connection -
   // upgraded WebSockets included - has ended. Idle keep-alive sockets
@@ -88,6 +93,7 @@ function shutdown(server, wss, signal) {
     // After the sockets and the inbox, not before: both may still be
     // writing, and those writes need the connection up.
     await inboxStopped;
+    await newsStopped;
     await mongoose.disconnect().catch(() => {});
     console.log('Shut down cleanly');
     process.exit(0);

@@ -8,21 +8,35 @@ each route to whichever server owns it. The doorbell doesn't change.
 
 | Project | What it is |
 | --- | --- |
-| this folder | the server: one codebase and one image, which runs as the **api** (HTTP, and in time the browsers' socket) or the **worker** (the doorbells' inbox, push, the timers) |
+| this folder | the server: one codebase and one image, which runs as the **api** (HTTP, and in time the browsers' socket) or the **worker** (in time the doorbells' inbox and the update tick) |
 | [`contract-tests`](contract-tests/README.md) | black-box tests of the API, run against Node alone or against both servers behind a router, as production will be during the move |
 
-Two modules have moved: **Notifications** (`/api/push/*`), the browsers'
-push subscriptions and the test notification; and **Updates' catalogue**
-(`/api/releases`), the build machine publishing the doorbells' software and
-the app reading the latest. Here, publishing an older version again rolls the
-fleet back to it, as the publish script has always promised (Node's quirk 10).
-The rest of Updates, a doorbell's update itself, stays with Node until the
-doorbells' inbox moves. Under them is what every module will share:
+Three modules have moved, or are moving:
+
+- **Notifications** (`/api/push/*`): the browsers' push subscriptions and
+  the test notification.
+- **Updates' catalogue** (`/api/releases`): the build machine publishing the
+  doorbells' software, and the app reading the latest. Here, publishing an
+  older version again rolls the fleet back to it, as the publish script has
+  always promised (Node's quirk 10). The rest of Updates, a doorbell's update
+  itself, stays with Node until the doorbells' inbox moves.
+- **Events** (`/api/devices/{id}/events...`, `/api/clips/*`): the Activity
+  list, saving, playback links, and the doorbell's clip upload, with the
+  alert pushed to whoever wants it and the hourly clean-up of what nobody
+  saved. Still with Node: the alerts that arrive through IoT Core,
+  recordings from the live view, and the unread counts.
+
+Under them is what every module will share:
 
 - sign-in, with Cognito access tokens checked the way Node checks them;
 - the database, the same MongoDB/DocumentDB as Node's, with documents
   shaped like Node's;
 - rate limits, kept in that database so that every copy counts together;
+- Redis, for live news to the browsers (Node holds their sockets and passes
+  the news on, from `porchlight:browsers`) and for leases, so that one copy
+  does a job meant to be done once;
+- work after the answer (an alert's pushes) and work on a timer (the hourly
+  clean-up), finished or stopped cleanly at shutdown;
 - JSON logs with a request id;
 - what every answer shares: errors as `{"error": "..."}`, the security
   headers Caddy adds in front of Node, CORS for the app, and a 100 KB limit
@@ -55,7 +69,8 @@ setting (see `src/porchlight/shared/settings.py`). The api needs
 | `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID` (both or neither) | no token is accepted: every route that needs a sign-in answers 401 |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (both or neither), `VAPID_SUBJECT` | push answers 503, "not configured". A key pair that doesn't match stops the api at startup |
 | `RELEASE_TOKEN` | publishing answers 503, "not configured" |
-| `STORAGE_BUCKET`, with `AWS_REGION` or `STORAGE_ENDPOINT` (a stand-in such as the bench's S3Mock) | registering a release answers 503. `STORAGE_ACCESS_KEY_ID` and `STORAGE_SECRET_ACCESS_KEY` (both or neither) sign for a stand-in; without them the SDK finds its own, the task role on ECS |
+| `STORAGE_BUCKET`, with `AWS_REGION` or `STORAGE_ENDPOINT` (a stand-in such as the bench's S3Mock) | registering a release, the clip upload and playback answer 503. `STORAGE_ACCESS_KEY_ID` and `STORAGE_SECRET_ACCESS_KEY` (both or neither) sign for a stand-in; without them the SDK finds its own, the task role on ECS |
+| `REDIS_URL` (`rediss://` for TLS) | live news reaches nobody, and every copy runs the hourly clean-up (harmless, but wasted work with more than one). A Redis that can't be reached never fails a request |
 | `CLIENT_ORIGIN` | CORS allows `http://localhost:5173` |
 
 The contract tests' bench has a ready settings file. From this folder:
@@ -81,9 +96,12 @@ tests' bench (`127.0.0.1:27117`, started by its `compose.yaml`) unless
 `PORCHLIGHT_TEST_MONGODB_URI` names another. Each run makes its own
 database and drops it at the end. With no database, those tests are skipped
 on a laptop. CI sets `PORCHLIGHT_TEST_REQUIRE_MONGODB=1`, so there they fail
-instead. Nothing in the tests reaches the internet: Cognito and the push
-services are fakes, and a delivered notification is decrypted the way a
-browser would decrypt it.
+instead. Two tests go through a real Redis, the bench's (`127.0.0.1:26379`)
+or `PORCHLIGHT_TEST_REDIS_URL`, and are skipped without one
+(`PORCHLIGHT_TEST_REQUIRE_REDIS=1` fails them instead); the rest hear live
+news in memory. Nothing in the tests reaches the internet: Cognito and the
+push services are fakes, a delivered notification is decrypted the way a
+browser would decrypt it, and the clips' bucket is held in memory.
 
 To run the contract tests against both servers, as production will be during
 the move, see [the contract tests' README](contract-tests/README.md). The
@@ -111,9 +129,11 @@ Where a design pattern fits, the docstring names it:
   without globals;
 - the token checker is a caching Proxy over Cognito's keys;
 - the stores are Repositories;
-- the Cognito call is an Adapter, and so is the bucket behind the release
-  catalogue;
-- web push is a Facade over encryption, VAPID and the HTTP call.
+- the Cognito call is an Adapter, and so are the bucket behind the release
+  catalogue and the one behind the clips;
+- web push is a Facade over encryption, VAPID and the HTTP call;
+- live news is the Observer pattern across processes: a module says what
+  happened, and whoever holds the browsers' sockets passes it on.
 
 `lint-imports` holds the shape in place (the rules are in `pyproject.toml`):
 
@@ -160,7 +180,8 @@ A module that has moved gets a rule of its own. Notifications' routes,
 (Terraform), and to Node otherwise. Node keeps those routes until the move
 is trusted: setting the share to 0 and applying is the way back, in
 seconds. Updates' catalogue, `/api/releases` and `/api/releases/*`, works
-the same way with `releases_to_python_percent`, which is 0 or 100.
+the same way with `releases_to_python_percent`, which is 0 or 100. Events'
+routes get a rule of their own when they go out.
 
 - **Releases** are `.github/workflows/deploy-server.yml`, on every push to
   `main` that touches this folder (not the contract tests). It builds the

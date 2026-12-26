@@ -1,21 +1,29 @@
 """What the tests share that isn't a fixture: the fake network, key pairs,
-a switchable caller, and the api built for a test."""
+a switchable caller, live news heard in memory, a bucket in memory, doorbells
+put straight into the database, and the api built for a test."""
 
 import base64
-from collections.abc import Callable
+import hashlib
+import secrets
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
 import httpx2
 from bson import ObjectId
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
+from pymongo.database import Database
 
 from porchlight.accounts import Caller, current_user
 from porchlight.api import create_app
+from porchlight.events._bucket import GRANT, PLAYBACK, Grant, Link, clip_key, pending_key
+from porchlight.shared.redis import News
+from porchlight.shared.resources import Resources
 from porchlight.shared.settings import Settings
 
 APP_ORIGIN = "https://app.example"
@@ -90,10 +98,134 @@ def settings(mongodb_uri: str, **values: Any) -> Settings:
     return Settings(mongodb_uri=SecretStr(mongodb_uri), client_origin=APP_ORIGIN, **values)
 
 
-def running(app_settings: Settings, network: FakeNetwork, signed_in: SignedInAs | None) -> TestClient:
+def running(
+    app_settings: Settings, network: FakeNetwork, signed_in: SignedInAs | None, *, news: News | None = None
+) -> TestClient:
     """The api, with calls out going to `network`, and the sign-in check
-    replaced by `signed_in` (None keeps the real check)."""
-    app = create_app(app_settings, http_transport=network.transport())
+    replaced by `signed_in` (None keeps the real check). `news` hears what
+    would go to Redis."""
+    app = create_app(app_settings, http_transport=network.transport(), news=news)
     if signed_in is not None:
         app.dependency_overrides[current_user] = lambda: signed_in.caller
     return TestClient(app)
+
+
+@dataclass
+class HeardNews:
+    """Live news, heard in memory instead of published to Redis."""
+
+    told: list[tuple[ObjectId, dict[str, Any]]] = field(default_factory=list[tuple[ObjectId, dict[str, Any]]])
+
+    async def tell(self, doorbell: ObjectId, frame: Mapping[str, object]) -> None:
+        self.told.append((doorbell, dict(frame)))
+
+    def frames(self, kind: str | None = None) -> list[dict[str, Any]]:
+        return [frame for _, frame in self.told if kind is None or frame.get("type") == kind]
+
+
+@dataclass
+class MemoryBucket:
+    """The clips' bucket in memory: object key → its size."""
+
+    objects: dict[str, int] = field(default_factory=dict[str, int])
+    failing_deletes: bool = False
+
+    def upload(self, device_id: str, event_id: str, size: int) -> None:
+        """What the doorbell's PUT to its grant does."""
+        self.objects[pending_key(device_id, event_id)] = size
+
+    async def upload_grant(self, device_id: str, event_id: str, size: int | None, *, at: datetime) -> Grant:
+        return Grant(url=f"https://bucket.example/{pending_key(device_id, event_id)}", expires_at=at + GRANT)
+
+    async def playback(self, device_id: str, event_id: str, *, at: datetime) -> Link:
+        return Link(url=f"https://bucket.example/{clip_key(device_id, event_id)}", expires_at=at + PLAYBACK)
+
+    async def uploaded_size(self, device_id: str, event_id: str) -> int | None:
+        return self.objects.get(pending_key(device_id, event_id))
+
+    async def stored_size(self, device_id: str, event_id: str) -> int | None:
+        return self.objects.get(clip_key(device_id, event_id))
+
+    async def promote(self, device_id: str, event_id: str) -> None:
+        self.objects[clip_key(device_id, event_id)] = self.objects.pop(pending_key(device_id, event_id))
+
+    async def delete(self, device_id: str, event_ids: list[str]) -> int:
+        if self.failing_deletes:
+            return len(event_ids)
+        for event_id in event_ids:
+            self.objects.pop(clip_key(device_id, event_id), None)
+            self.objects.pop(pending_key(device_id, event_id), None)
+        return 0
+
+
+@dataclass(frozen=True)
+class Porch:
+    """A doorbell put straight into the database, as Node's models write it,
+    with hardware behind it and its credential."""
+
+    id: ObjectId
+    device_id: str
+    secret: str
+
+    @property
+    def credential(self) -> dict[str, str]:
+        """The doorbell's Authorization header."""
+        return {"Authorization": f"Bearer pl_{self.device_id}_{self.secret}"}
+
+    @property
+    def events(self) -> str:
+        return f"/api/devices/{self.id}/events"
+
+
+def a_porch(db: Database[dict[str, Any]], *, name: str = "Front door", **fields: Any) -> Porch:
+    """A doorbell with hardware and nobody on it yet."""
+    device_id = f"porch-{secrets.token_hex(4)}"
+    secret = b64url(secrets.token_bytes(32))
+    at = datetime.now(UTC)
+    doorbell = db["devices"].insert_one(
+        {
+            "name": name,
+            "deviceId": device_id,
+            "credentialHash": hashlib.sha256(secret.encode()).hexdigest(),
+            "createdAt": at,
+            "updatedAt": at,
+            "__v": 0,
+            **fields,
+        }
+    )
+    return Porch(id=doorbell.inserted_id, device_id=device_id, secret=secret)
+
+
+def a_person(
+    db: Database[dict[str, Any]],
+    porch: Porch,
+    *,
+    user_id: ObjectId | None = None,
+    name: str = "Lior",
+    role: str = "owner",
+    ring: bool = True,
+    motion: bool = True,
+) -> ObjectId:
+    """Someone on the doorbell, with these alerts on. Their id."""
+    user_id = user_id or ObjectId()
+    db["users"].update_one({"_id": user_id}, {"$setOnInsert": {"name": name}}, upsert=True)
+    db["memberships"].insert_one(
+        {"device": porch.id, "user": user_id, "role": role, "notifRing": ring, "notifMotion": motion}
+    )
+    return user_id
+
+
+def days_ago(days: float) -> datetime:
+    return datetime.now(UTC) - timedelta(days=days)
+
+
+def resources_of(client: TestClient) -> Resources:
+    """What the running api shares, for calling a module's code directly."""
+    return cast(Resources, cast(FastAPI, client.app).state.resources)
+
+
+def settle(client: TestClient) -> None:
+    """Waits for the work the api started after answering (an alert's pushes)."""
+    portal = client.portal
+    assert portal is not None, "the api isn't running: use it in a with block"
+    portal.call(resources_of(client).background.idle)

@@ -8,8 +8,9 @@ run them:
   server as it was before the move;
 - against **the pair** behind the bench's router (`localhost:4500`). The
   router sends each route to the server that owns it, using the same path
-  rules as the load balancer in production. Today that means `/api/push/*`
-  goes to Python and everything else to Node.
+  rules as the load balancer in production. Today that means `/api/push/*`,
+  `/api/releases`, a doorbell's events (`/api/devices/{id}/events...`) and
+  `/api/clips/*` go to Python, and everything else to Node.
 
 A module moves only when the whole suite passes against the pair.
 
@@ -80,6 +81,10 @@ Everything runs on your machine, with no AWS account and no secrets:
 - **ElasticMQ** (`softwaremill/elasticmq-native:1.7.1`) on `127.0.0.1:9324`,
   a stand-in for the doorbells' inbox, the SQS queue IoT Core's rules fill
   (`bench/elasticmq.conf`). The tests put doorbell messages in it.
+- **Redis** (`valkey/valkey:9.2.2-alpine`) on `127.0.0.1:26379`, a one-node
+  cluster, as ElastiCache Serverless is a cluster behind one address. Python
+  publishes live news there and Node passes it on to the browsers' sockets,
+  so an event Python files reaches a browser connected to Node.
 - **a fake IoT Core** on `https://127.0.0.1:9443`, run by the tests
   themselves (`harness/fake_iot.py`): what the server publishes to a
   doorbell lands there, and the tests read it. HTTPS, because the server
@@ -93,12 +98,13 @@ Everything runs on your machine, with no AWS account and no secrets:
   token, so the tests can publish releases to it.
 - **the Python server** on `localhost:8000`, configured by
   `bench/python.env` plus `bench/cognito.env`. It shares the bench's Mongo
-  with Node, as the two servers share DocumentDB in production. Push is off
-  because the keys are missing, the same as on Node.
+  with Node, as the two servers share DocumentDB in production, and Redis
+  and S3Mock too. Push is off because the keys are missing, the same as on
+  Node.
 - **the router** (`caddy:2.11.9-alpine`) on `127.0.0.1:4500`, which stands
-  in for the load balancer. It sends `/api/push/*` to Python and everything
-  else, including the sockets, to Node (`bench/Caddyfile`). Like the ALB, it
-  adds no `Server` or `Via` header.
+  in for the load balancer. It sends the routes of the modules that have
+  moved to Python and everything else, including the sockets, to Node
+  (`bench/Caddyfile`). Like the ALB, it adds no `Server` or `Via` header.
 - **people** in the test user pool, a real Cognito pool kept for the tests
   (`infra/terraform/contract-tests.tf`). It costs nothing within Cognito's
   free tier.
@@ -141,7 +147,7 @@ uv run python -m harness.fake_iot
 That writes `bench/fake-iot/cert.pem` and `key.pem`: for 127.0.0.1 only,
 good for a year, and ignored by git. Run it again when it runs out.
 
-### 1. Sign in to AWS, and start Mongo, S3Mock, ElasticMQ and the router
+### 1. Sign in to AWS, and start Mongo, S3Mock, ElasticMQ, Redis and the router
 
 The tests make and delete people through Cognito's admin API, and the
 server calls Cognito when someone signs out everywhere or leaves. Both use

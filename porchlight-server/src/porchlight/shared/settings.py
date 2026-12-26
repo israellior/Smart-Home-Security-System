@@ -2,7 +2,7 @@
 
 Names match the Node server's where both have the setting (CLIENT_ORIGIN,
 PORT, MONGODB_URI, COGNITO_*, VAPID_*, RELEASE_TOKEN, STORAGE_*,
-AWS_REGION), so one place's configuration means
+AWS_REGION, REDIS_URL), so one place's configuration means
 the same thing to either server. Case doesn't matter: CLIENT_ORIGIN and
 client_origin are the same setting.
 """
@@ -81,6 +81,13 @@ class Settings(BaseSettings):
     SDK finds its own, which on ECS is the task role."""
 
     storage_secret_access_key: SecretStr | None = None
+
+    redis_url: SecretStr | None = None
+    """Redis, which every copy of this server and Node share: live news for
+    the browsers' sockets (Node passes it on while it holds them), and the
+    leases that let one copy do a job meant to be done once. rediss:// in AWS
+    (ElastiCache Serverless only takes TLS). Without it the news goes nowhere
+    and every lease is granted, which is right for a single copy."""
 
     @property
     def storage_configured(self) -> bool:

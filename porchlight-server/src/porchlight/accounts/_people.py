@@ -9,6 +9,7 @@ password is two identities, both linked to one person.
 
 import json
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -71,6 +72,18 @@ class People:
             {"name": name, "email": email, "cognito": [identity], "createdAt": at, "updatedAt": at, "__v": 0}
         )
         return Person(id=added.inserted_id, signed_out_at=None)
+
+    async def name(self, user_id: ObjectId) -> str | None:
+        """What they're called, or None if they have no name or aren't there."""
+        found = await self._users.find_one({"_id": user_id}, {"name": 1})
+        return found.get("name") if found else None
+
+    async def existing(self, user_ids: Sequence[ObjectId]) -> set[ObjectId]:
+        """Which of these people are still here."""
+        if not user_ids:
+            return set()
+        found = self._users.find({"_id": {"$in": list(user_ids)}}, {"_id": 1})
+        return {document["_id"] async for document in found}
 
 
 class CognitoUsers:

@@ -16,6 +16,7 @@ from fastapi import FastAPI
 from porchlight import accounts, doorbells, events, liveview, notifications, updates
 from porchlight.shared import http, logs
 from porchlight.shared.limits import RateLimits
+from porchlight.shared.redis import News
 from porchlight.shared.resources import open_resources
 from porchlight.shared.settings import Settings, get_settings
 
@@ -23,25 +24,38 @@ MODULES = (accounts, doorbells, events, liveview, notifications, updates)
 
 
 def create_app(
-    settings: Settings | None = None, *, http_transport: httpx2.AsyncBaseTransport | None = None
+    settings: Settings | None = None,
+    *,
+    http_transport: httpx2.AsyncBaseTransport | None = None,
+    news: News | None = None,
 ) -> FastAPI:
-    """`http_transport` stands in for the network on calls out, for tests."""
+    """`http_transport` stands in for the network on calls out, and `news` for
+    Redis, for tests."""
     settings = settings or get_settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         # Making the index waits for the database, so the port opens only
         # once it's reachable, as with Node.
-        async with open_resources(settings, http_transport=http_transport) as resources:
+        async with open_resources(settings, http_transport=http_transport, news=news) as resources:
             await RateLimits(resources.db).prepare()
             await notifications.start(resources)
             await updates.start(resources)
+            await events.start(resources)
             app.state.resources = resources
             yield
 
     # No /docs and no /openapi.json. Node publishes no description of its
     # API, so the server shows nothing beyond its routes.
-    app = FastAPI(title="Porchlight", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    # No redirects between /path and /path/: http.py matches them as Express does.
+    app = FastAPI(
+        title="Porchlight",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        redirect_slashes=False,
+        lifespan=lifespan,
+    )
     http.install(app, client_origin=settings.client_origin, max_body_bytes=settings.max_body_bytes)
 
     @app.get("/api/health")

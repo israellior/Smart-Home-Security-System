@@ -9,11 +9,28 @@ exports. The package's other files are private (named _like_this.py), and
 `lint-imports` checks that.
 """
 
-from fastapi import APIRouter
+from collections.abc import Sequence
 
+from bson import ObjectId
+from fastapi import APIRouter
+from pymongo.asynchronous.database import AsyncDatabase
+
+from porchlight.accounts._people import People
 from porchlight.accounts._signin import Caller, SignedIn, current_user
+from porchlight.shared.resources import Document
 
 router = APIRouter()
 """This module's routes. Empty until it moves."""
 
-__all__ = ["Caller", "SignedIn", "current_user", "router"]
+
+async def name_of(db: AsyncDatabase[Document], user_id: ObjectId) -> str | None:
+    """What a person is called, as others are shown it (who saved a clip)."""
+    return await People(db).name(user_id)
+
+
+async def still_here(db: AsyncDatabase[Document], user_ids: Sequence[ObjectId]) -> set[ObjectId]:
+    """Which of these people still have an account."""
+    return await People(db).existing(user_ids)
+
+
+__all__ = ["Caller", "SignedIn", "current_user", "name_of", "router", "still_here"]

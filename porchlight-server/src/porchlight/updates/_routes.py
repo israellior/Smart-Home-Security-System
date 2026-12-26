@@ -114,7 +114,6 @@ async def latest(caller: SignedIn, r: Annotated[Resources, Depends(resources)]) 
 
 
 @router.post("", status_code=201)
-@router.post("/", status_code=201, include_in_schema=False)
 async def register(
     _: BuildMachine,
     r: Annotated[Resources, Depends(resources)],

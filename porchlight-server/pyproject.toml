@@ -12,6 +12,7 @@ dependencies = [
     "pydantic-settings>=2.16.4",
     "pyjwt[crypto]>=2.15.1",
     "pymongo[aws]>=4.20.3",
+    "redis>=8.2.1",
     "uvicorn>=0.58.0",
     "uvloop>=0.24.0 ; sys_platform != 'win32'",
 ]

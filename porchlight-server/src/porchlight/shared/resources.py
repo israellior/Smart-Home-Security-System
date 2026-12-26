@@ -1,5 +1,6 @@
 """What lives as long as the app does: the database connection, the HTTP
-client for calls out, and the objects the modules build once on top of them.
+client for calls out, Redis (live news and leases), the background work, and
+the objects the modules build once on top of them.
 
 The api opens them when it starts (its lifespan) and closes them when it
 stops. Routes reach them through FastAPI dependencies, which tests can
@@ -9,6 +10,7 @@ override.
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Any, cast
 
 import httpx2
@@ -16,6 +18,9 @@ from fastapi import Request
 from pymongo import AsyncMongoClient
 from pymongo.asynchronous.database import AsyncDatabase
 
+from porchlight.shared import redis
+from porchlight.shared.background import Background
+from porchlight.shared.redis import Leases, News, NoNews, RedisNews
 from porchlight.shared.settings import Settings
 
 type Document = dict[str, Any]
@@ -26,6 +31,10 @@ class Resources:
     settings: Settings
     db: AsyncDatabase[Document]
     http: httpx2.AsyncClient
+    news: News
+    """Live news for the browsers' sockets (redis.py)."""
+    leases: Leases
+    background: Background
     _made: dict[Callable[..., Any], Any] = field(default_factory=dict[Callable[..., Any], Any])
 
     def per_app[T](self, make: Callable[[Resources], T]) -> T:
@@ -42,8 +51,12 @@ class Resources:
 
 @asynccontextmanager
 async def open_resources(
-    settings: Settings, *, http_transport: httpx2.AsyncBaseTransport | None = None
+    settings: Settings,
+    *,
+    http_transport: httpx2.AsyncBaseTransport | None = None,
+    news: News | None = None,
 ) -> AsyncGenerator[Resources]:
+    """`http_transport` and `news` stand in for the network and Redis, for tests."""
     # tz_aware: dates come back in UTC with their zone, so they compare with
     # datetime.now(UTC). Connecting waits for the first query, so starting
     # without a reachable database is possible (and the health check works).
@@ -53,9 +66,25 @@ async def open_resources(
     # Every call out has a deadline. No redirects: a push service or Cognito
     # that redirects has nothing this server should follow.
     http = httpx2.AsyncClient(timeout=httpx2.Timeout(10.0), follow_redirects=False, transport=http_transport)
+    shared = redis.connect(settings.redis_url.get_secret_value()) if settings.redis_url else None
+    if news is None:
+        news = RedisNews(shared) if shared is not None else NoNews()
+    background = Background()
     try:
-        yield Resources(settings=settings, db=mongo.get_default_database(), http=http)
+        yield Resources(
+            settings=settings,
+            db=mongo.get_default_database(),
+            http=http,
+            news=news,
+            leases=Leases(shared),
+            background=background,
+        )
     finally:
+        # Pushes still going out get a few of the seconds ECS allows after
+        # SIGTERM; they need the database and the HTTP client, so first.
+        await background.stop(grace=timedelta(seconds=5))
+        if shared is not None:
+            await shared.aclose()
         await http.aclose()
         await mongo.close()
 
