@@ -9,8 +9,9 @@ run them:
 - against **the pair** behind the bench's router (`localhost:4500`). The
   router sends each route to the server that owns it, using the same path
   rules as the load balancer in production. Today that means `/api/push/*`,
-  `/api/releases`, a doorbell's events (`/api/devices/{id}/events...`) and
-  `/api/clips/*` go to Python, and everything else to Node.
+  `/api/releases`, a doorbell's events (`/api/devices/{id}/events...`),
+  `/api/clips/*` and a doorbell's faces (`/api/devices/{id}/faces...`) go to
+  Python, and everything else to Node.
 
 A module moves only when the whole suite passes against the pair.
 
@@ -105,8 +106,9 @@ Everything runs on your machine, with no AWS account and no secrets:
 - **the Python server** on `localhost:8000`, configured by
   `bench/python.env` plus `bench/cognito.env`. It shares the bench's Mongo
   with Node, as the two servers share DocumentDB in production, and Redis
-  and S3Mock too. Push is off because the keys are missing, the same as on
-  Node.
+  and S3Mock too. Its doorbell link points at the fake IoT Core, as Node's
+  does, so a change to the faces reaches the test doorbell. Push is off
+  because the keys are missing, the same as on Node.
 - **the router** (`caddy:2.11.9-alpine`) on `127.0.0.1:4500`, which stands
   in for the load balancer. It sends the routes of the modules that have
   moved to Python and everything else, including the sockets, to Node

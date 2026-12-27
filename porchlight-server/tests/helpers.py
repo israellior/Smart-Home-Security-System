@@ -1,6 +1,7 @@
 """What the tests share that isn't a fixture: the fake network, key pairs,
-a switchable caller, live news heard in memory, a bucket in memory, doorbells
-put straight into the database, and the api built for a test."""
+a switchable caller, live news heard in memory, buckets in memory, a link to
+the doorbells that records, doorbells put straight into the database, and
+the api built for a test."""
 
 import base64
 import hashlib
@@ -22,6 +23,7 @@ from pymongo.database import Database
 from porchlight.accounts import Caller, current_user
 from porchlight.api import create_app
 from porchlight.events._bucket import GRANT, PLAYBACK, Grant, Link, clip_key, pending_key
+from porchlight.shared.doorbell_link import OFFLINE, SENT, Delivery, in_parts, rule_for
 from porchlight.shared.redis import News
 from porchlight.shared.resources import Resources
 from porchlight.shared.settings import Settings
@@ -99,12 +101,17 @@ def settings(mongodb_uri: str, **values: Any) -> Settings:
 
 
 def running(
-    app_settings: Settings, network: FakeNetwork, signed_in: SignedInAs | None, *, news: News | None = None
+    app_settings: Settings,
+    network: FakeNetwork,
+    signed_in: SignedInAs | None,
+    *,
+    news: News | None = None,
+    link: RecordingLink | None = None,
 ) -> TestClient:
     """The api, with calls out going to `network`, and the sign-in check
     replaced by `signed_in` (None keeps the real check). `news` hears what
-    would go to Redis."""
-    app = create_app(app_settings, http_transport=network.transport(), news=news)
+    would go to Redis, and `link` what would go to a doorbell."""
+    app = create_app(app_settings, http_transport=network.transport(), news=news, link=link)
     if signed_in is not None:
         app.dependency_overrides[current_user] = lambda: signed_in.caller
     return TestClient(app)
@@ -158,6 +165,51 @@ class MemoryBucket:
         return 0
 
 
+@dataclass
+class MemoryPhotoBucket:
+    """The faces' photos in memory: object key → its bytes. A link names the key."""
+
+    objects: dict[str, bytes] = field(default_factory=dict[str, bytes])
+    failing_deletes: bool = False
+    on_put: Callable[[], None] | None = None
+    """Runs as a photo is stored: something else happening meanwhile."""
+
+    async def put(self, key: str, photo: bytes) -> None:
+        self.objects[key] = photo
+        if self.on_put is not None:
+            self.on_put()
+
+    async def delete(self, keys: list[str]) -> int:
+        if self.failing_deletes:
+            return len(keys)
+        for key in keys:
+            self.objects.pop(key, None)
+        return 0
+
+    async def link(self, key: str) -> str:
+        return f"https://photos.example/{key}?for=2h"
+
+
+@dataclass
+class RecordingLink:
+    """The link to the doorbells, recording what IoT Core would have been
+    given, part by part, by topic; with Node's rules (offline, unknown command)."""
+
+    published: list[tuple[str, dict[str, Any]]] = field(default_factory=list[tuple[str, dict[str, Any]]])
+
+    async def send(self, device_id: str | None, message: Mapping[str, Any], *, online: bool) -> Delivery:
+        rule = rule_for(message)
+        if not device_id or (not rule.when_offline and not online):
+            return OFFLINE
+        for part in in_parts(message):
+            self.published.append((f"porchlight/{device_id}/down/{message['type']}", part))
+        return SENT
+
+    def to(self, device_id: str) -> list[dict[str, Any]]:
+        """What this doorbell was sent, in order."""
+        return [message for topic, message in self.published if topic.split("/")[1] == device_id]
+
+
 @dataclass(frozen=True)
 class Porch:
     """A doorbell put straight into the database, as Node's models write it,
@@ -175,6 +227,10 @@ class Porch:
     @property
     def events(self) -> str:
         return f"/api/devices/{self.id}/events"
+
+    @property
+    def faces(self) -> str:
+        return f"/api/devices/{self.id}/faces"
 
 
 def a_porch(db: Database[dict[str, Any]], *, name: str = "Front door", **fields: Any) -> Porch:

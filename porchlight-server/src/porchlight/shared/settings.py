@@ -2,7 +2,7 @@
 
 Names match the Node server's where both have the setting (CLIENT_ORIGIN,
 PORT, MONGODB_URI, COGNITO_*, VAPID_*, RELEASE_TOKEN, STORAGE_*,
-AWS_REGION, REDIS_URL, REDIS_IAM_CACHE), so one place's configuration means
+AWS_REGION, REDIS_URL, REDIS_IAM_CACHE, IOT_DATA_ENDPOINT), so one place's configuration means
 the same thing to either server. Case doesn't matter: CLIENT_ORIGIN and
 client_origin are the same setting.
 """
@@ -78,10 +78,25 @@ class Settings(BaseSettings):
     production, which means Amazon S3."""
 
     storage_access_key_id: str | None = None
-    """A key to sign with, for a stand-in. Both, or neither: without them the
-    SDK finds its own, which on ECS is the task role."""
+    """The storage user's key (iam.tf), Node's. Both, or neither. Signs
+    everything for a stand-in (STORAGE_ENDPOINT set). In AWS it signs only
+    the links that must last hours, the faces' photo links for the doorbell
+    (two hours): a link dies with the credentials that signed it, and the
+    task role's are temporary. Everything else signs with the task role,
+    which the SDK finds on ECS."""
 
     storage_secret_access_key: SecretStr | None = None
+
+    iot_data_endpoint: str | None = None
+    """IoT Core's data endpoint (<prefix>-ats.iot.<region>.amazonaws.com),
+    through which everything said to a doorbell is published (doorbell_link.py).
+    With or without https://, as Node takes it. Without it the doorbells are
+    told nothing, as if every one were offline."""
+
+    iot_data_ca_bundle: str | None = None
+    """Only for a stand-in of IoT Core with a certificate of its own, such as
+    the contract tests' fake: a PEM file the link trusts, for that client
+    alone. Unset in production."""
 
     redis_url: SecretStr | None = None
     """Redis, which every copy of this server and Node share: live news for

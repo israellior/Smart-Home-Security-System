@@ -1,6 +1,7 @@
 """Who may touch a doorbell: one of its people (Node's requireDeviceAccess),
-or the doorbell itself, by the credential it was built with (requireDevice).
-FastAPI dependencies, so a route that names one can't forget the check.
+its owner (requireDeviceOwner), or the doorbell itself, by the credential it
+was built with (requireDevice). FastAPI dependencies, so a route that names
+one can't forget the check.
 """
 
 import hashlib
@@ -22,6 +23,7 @@ from porchlight.shared.resources import Resources, resources
 log = logging.getLogger(__name__)
 
 NOT_FOUND = "Device not found"
+ONLY_OWNER = "Only the doorbell owner can do that"
 MISSING = "Missing or malformed Authorization header"
 INVALID_CREDENTIAL = "Invalid device credential"
 
@@ -119,6 +121,18 @@ def secret_matches(secret: str, stored_hash: str | None) -> bool:
 
 MemberOf = Annotated[Member, Depends(member)]
 """For a route under /api/devices/{device}/...: `caller: MemberOf`."""
+
+
+async def owner(caller: MemberOf) -> Member:
+    """The doorbell in the path, if the caller is its owner. Belonging comes
+    first, so a stranger still gets the 404, never this 403."""
+    if caller.role != "owner":
+        raise HTTPException(status_code=403, detail=ONLY_OWNER)
+    return caller
+
+
+OwnerOf = Annotated[Member, Depends(owner)]
+"""For a route only a doorbell's owner may use: `caller: OwnerOf`."""
 
 CallingDoorbell = Annotated[Doorbell, Depends(calling_doorbell)]
 """For a route the doorbell calls: `doorbell: CallingDoorbell`."""

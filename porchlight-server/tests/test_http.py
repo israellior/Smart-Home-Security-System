@@ -167,3 +167,19 @@ def test_the_log_keeps_the_path_as_it_was_asked_for(
 
     [record] = _access_records(caplog)
     assert json.loads(JsonFormatter().format(record))["path"] == "/api/health/"
+
+
+def test_a_route_with_a_larger_limit_takes_its_own() -> None:
+    app = create_app(
+        Settings(mongodb_uri=SecretStr("mongodb://unused"), max_body_bytes=LIMIT),
+    )
+
+    # The api's own larger route (a face's photo) takes 200 KiB; a path
+    # merely like it doesn't.
+    @app.post("/api/devices/{device}/faces/{person}/photos/extra")
+    async def not_the_photo_route(request: Request) -> dict[str, int]:
+        return {"received": len(await request.body())}
+
+    client = TestClient(app)
+
+    assert client.post("/api/devices/d/faces/p/photos/extra", content=b"x" * (LIMIT + 1)).status_code == 413

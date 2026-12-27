@@ -41,6 +41,15 @@
 		reverse_proxy host.docker.internal:8000
 	}
 
+	# The faces a doorbell knows (Doorbells, module 4): the Python server.
+	# The people and their photos. The doorbell's side of it (the list sent
+	# after its hello, its verdict on each photo) comes through the inbox,
+	# which Node reads.
+	@faces path_regexp ^/api/devices/[^/]+/faces(/.*)?$
+	handle @faces {
+		reverse_proxy host.docker.internal:8000
+	}
+
 	# Everything else, the browsers' and doorbells' sockets included: Node.
 	handle {
 		reverse_proxy host.docker.internal:4400

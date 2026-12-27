@@ -15,6 +15,7 @@ from fastapi import FastAPI
 
 from porchlight import accounts, doorbells, events, liveview, notifications, updates
 from porchlight.shared import http, logs
+from porchlight.shared.doorbell_link import DoorbellLink
 from porchlight.shared.limits import RateLimits
 from porchlight.shared.redis import News
 from porchlight.shared.resources import open_resources
@@ -28,20 +29,22 @@ def create_app(
     *,
     http_transport: httpx2.AsyncBaseTransport | None = None,
     news: News | None = None,
+    link: DoorbellLink | None = None,
 ) -> FastAPI:
-    """`http_transport` stands in for the network on calls out, and `news` for
-    Redis, for tests."""
+    """`http_transport` stands in for the network on calls out, `news` for
+    Redis, and `link` for IoT Core, for tests."""
     settings = settings or get_settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         # Making the index waits for the database, so the port opens only
         # once it's reachable, as with Node.
-        async with open_resources(settings, http_transport=http_transport, news=news) as resources:
+        async with open_resources(settings, http_transport=http_transport, news=news, link=link) as resources:
             await RateLimits(resources.db).prepare()
             await notifications.start(resources)
             await updates.start(resources)
             await events.start(resources)
+            await doorbells.start(resources)
             app.state.resources = resources
             yield
 
@@ -56,7 +59,12 @@ def create_app(
         redirect_slashes=False,
         lifespan=lifespan,
     )
-    http.install(app, client_origin=settings.client_origin, max_body_bytes=settings.max_body_bytes)
+    http.install(
+        app,
+        client_origin=settings.client_origin,
+        max_body_bytes=settings.max_body_bytes,
+        larger_bodies=doorbells.LARGER_BODIES,
+    )
 
     @app.get("/api/health")
     async def health() -> dict[str, bool]:

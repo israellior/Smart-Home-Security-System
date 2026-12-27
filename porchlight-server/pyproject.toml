@@ -80,5 +80,5 @@ dev = [
     "pyright>=1.1.414",
     "pytest>=9.2.0",
     "ruff>=0.17.8",
-    "types-boto3[s3]>=1.44.23",
+    "types-boto3[iot-data,s3]>=1.44.23",
 ]
