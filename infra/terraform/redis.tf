@@ -26,8 +26,9 @@ locals {
   # Only porchlight: keys and channels, and no command Valkey counts as
   # dangerous (INFO, KEYS, FLUSHALL, CONFIG, CLIENT KILL, ...). The leases
   # are SET on porchlight:lease:*, the news SPUBLISH/SSUBSCRIBE on
-  # porchlight:browsers.
-  redis_access = "on ~porchlight:* &porchlight:* +@all -@dangerous"
+  # porchlight:browsers. Written as AWS stores it: resetchannels (no
+  # channels but those listed) is Valkey's default, and AWS adds it.
+  redis_access = "on ~porchlight:* resetchannels &porchlight:* +@all -@dangerous"
   redis_url    = "${aws_elasticache_serverless_cache.main.endpoint[0].address}:${aws_elasticache_serverless_cache.main.endpoint[0].port}"
 }
 
