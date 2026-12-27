@@ -4,38 +4,35 @@ const MAX_ATTEMPTS = 5;
 const RETRY_DELAY_MS = 1500;
 
 // The driver defaults to 100 connections and opens them on demand, so a
-// burst of concurrent requests triggers a burst of TLS handshakes. On
-// this cluster a handshake fails often enough that "several at once"
-// means "at least one fails", and one failure clears the entire pool and
-// takes down every operation in flight with it - a doorbell flushing an
-// hour of backlog saw 86 of 90 requests fail this way.
+// burst of concurrent requests means a burst of new TLS handshakes. Ten
+// concurrent operations is more than this workload needs, and the driver
+// queues the rest rather than dropping them. Raising this is not how you
+// serve more traffic: every server holds its own pool, so it multiplies
+// by the number of servers sharing the database.
 //
-// Bounding the pool reduces this measurably but does not cure it - the
-// same burst went from 12 failures out of 12 to 4 out of 12. The cure is
-// a cluster whose handshakes work; this is damage control, and it is
-// also just correct sizing. Ten concurrent operations is more than this
-// workload needs, the driver queues the rest rather than dropping them,
-// and fewer handshakes means proportionally fewer chances to trip the
-// cascade. Raising this is not how you serve more traffic - it is how
-// you open more sockets to fail.
+// It was first capped for Atlas M0, where one failed handshake cleared
+// the whole pool and failed everything in flight (a doorbell flushing an
+// hour of backlog saw 86 of 90 requests fail). That database is gone -
+// DocumentDB since 2026-12-05 - and the sizing stayed because it was
+// right anyway.
 //
-// What makes the remaining failures survivable is the contract rather
-// than the pool: a transient failure produces no acknowledgement, and an
-// unacknowledged alert is one the device sends again.
+// What makes a transient failure survivable is the contract rather than
+// the pool: it produces no acknowledgement, and an unacknowledged alert
+// is one the device sends again.
 const MAX_POOL_SIZE = 10;
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Retry wrapper for the startup steps that talk to Atlas.
+ * Retry wrapper for the start-up steps that must finish before the port
+ * opens - each one retried on its own, not just the connect.
  *
- * This cluster's TLS handshake fails intermittently - a server-side
- * alert, not credentials and not the IP allowlist - and the failure is
- * not confined to the first connect. A handshake failing a moment later
- * clears the driver's connection pool, so the *next* operation fails too
- * even though `connect` already succeeded. Any step that must complete
- * before the port opens therefore needs its own retry, not just the
- * connect.
+ * Written for Atlas M0, whose TLS handshakes failed intermittently; that
+ * database is gone. It stays for DocumentDB, which builds one index at a
+ * time per collection: ensureIndexes can meet the build Mongoose's
+ * autoIndex starts by itself when a model compiles, and be refused. One
+ * retry absorbed exactly that on the move to DocumentDB (2026-12-05). A
+ * retry costs 1.5 s; not starting costs a rolled-back release.
  */
 async function withRetry(label, run) {
   let lastError;
@@ -65,12 +62,10 @@ export async function connectDB() {
     console.error('MongoDB connection error:', err.message);
   });
 
-  // Retried because the initial handshake to this Atlas cluster fails
-  // intermittently (a TLS alert from the server, not a credentials or
-  // allowlist problem). Without this the process exits on the first
-  // failure, so starting the API becomes a coin flip. Once a connection
-  // is established the driver's own pool handles later drops; this only
-  // covers getting off the ground.
+  // Retried because without it the process exits on the first failed
+  // connect, and the release with it (deploy.sh rolls back). Once a
+  // connection is established the driver's own pool handles later drops;
+  // this only covers getting off the ground.
   await withRetry('MongoDB connect', () => mongoose.connect(uri, { maxPoolSize: MAX_POOL_SIZE }));
 }
 
@@ -105,18 +100,14 @@ export async function ensureIndexes() {
   const names = Object.keys(mongoose.models);
 
   // One model at a time, each with its own retry, rather than one
-  // Promise.all over all six.
+  // Promise.all over all of them: a failure then costs one model one
+  // retry, where a batch would reject as a whole and retrying it would
+  // re-roll every build together. (On Atlas M0, where one failed
+  // handshake failed everything in flight, five batch attempts in a row
+  // once failed that way.)
   //
-  // Parallelism is actively harmful against this cluster. A single failed
-  // handshake clears the whole connection pool, which fails every
-  // operation currently in flight - so six concurrent builds turn one
-  // unlucky handshake into six failures, and Promise.all then rejects the
-  // batch. Retrying the batch re-rolls all six dice together, which is
-  // why five attempts in a row could all fail.
-  //
-  // Sequentially, a failure costs one model one retry and cannot touch
-  // the others. These are six no-op calls once the indexes exist, so
-  // serialising them costs nothing worth measuring at startup.
+  // These are no-op calls once the indexes exist, so serialising them
+  // costs nothing worth measuring at start-up.
   for (const name of names) {
     // createIndexes(), not init(): init() memoises its promise, including
     // a rejected one, so retrying it would replay the same failure

@@ -1041,10 +1041,14 @@ scripts/migrate-*.mjs        - one-off migrations, all --dry-run capable
   that differ dev vs prod, and logout becoming a server round-trip.
   Revisit this the day any third-party script or user-generated markup
   gets rendered.
-- **Retried Mongo connection on startup** (`config/db.js`) - the initial
-  TLS handshake to this Atlas cluster fails intermittently with a
-  server-side alert (not credentials, not the IP allowlist). Without a
-  retry, `npm run dev` fails to start a good fraction of the time.
+- **Retried start-up steps** (`config/db.js`) - the connect and each index
+  build, every one retried on its own. Written for Atlas M0, whose TLS
+  handshakes failed intermittently (that database is gone); kept because
+  DocumentDB builds one index at a time per collection, so `ensureIndexes`
+  can collide with the build Mongoose's autoIndex starts by itself. One
+  retry absorbed exactly that on the move to DocumentDB (2026-12-05).
+  Without the retries a failed first try exits the process, and in
+  production deploy.sh rolls the release back.
 - **Indexes are awaited before the port opens** (`ensureIndexes`). Mongoose
   builds indexes on its own, but in the background at model-compile time, and
   it reports failures on an `'index'` event nothing listens to. So a fresh
@@ -1056,18 +1060,17 @@ scripts/migrate-*.mjs        - one-off migrations, all --dry-run capable
   the window: the duplicate rows persist, and the unique index can then never
   finish building. Every check had passed.
 - **`maxPoolSize` is capped at 10.** The driver defaults to 100 and opens
-  connections on demand, so a burst of concurrent requests means a burst of
-  TLS handshakes — and on this cluster one failing handshake clears the whole
-  pool and kills every operation in flight. A simulated doorbell flushing an
-  hour of backlog saw 86 of 90 requests fail that way. Capping the pool cut it
-  to a fraction; it is damage control, not a cure, and it is also just correct
-  sizing. Raising this number is not how you serve more traffic, it is how you
-  open more sockets to fail. What makes the rest survivable is the contract:
-  no acknowledgement means the device sends it again.
-- **Index builds run one model at a time, each retried.** Against this cluster
-  a single failed handshake clears the whole connection pool, failing every
-  operation in flight - so a `Promise.all` over six models turns one unlucky
-  handshake into six failures, and retrying the batch re-rolls all six
-  together. Five consecutive attempts failed that way before it was
-  serialised. Sequentially a failure costs one model one retry. They are
-  no-ops once the indexes exist, so it costs nothing worth measuring.
+  connections on demand. Ten concurrent operations is more than this workload
+  needs, the driver queues the rest, and every server holds its own pool, so
+  raising it multiplies by the number of servers sharing the database. It was
+  first capped for Atlas M0, where one failing handshake cleared the whole
+  pool (a simulated doorbell flushing an hour of backlog saw 86 of 90 requests
+  fail); the sizing stayed because it was right anyway. What makes a transient
+  failure survivable is the contract: no acknowledgement means the device
+  sends it again.
+- **Index builds run one model at a time, each retried.** A failure then
+  costs one model one retry, where a `Promise.all` would reject as a whole
+  and retrying it would re-roll every build together. On Atlas M0, where one
+  failed handshake failed everything in flight, five batch attempts in a row
+  once failed that way. They are no-ops once the indexes exist, so it costs
+  nothing worth measuring.

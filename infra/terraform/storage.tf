@@ -133,10 +133,11 @@ resource "aws_s3_bucket_lifecycle_configuration" "storage" {
 }
 
 # ---------------------------------------------------------------------
-# Database backups: a mongodump of Atlas, taken by the server (only it may
-# reach Atlas) right before the database moves to DocumentDB. Atlas M0 has
-# no backups of its own. Temporary - once DocumentDB is live, its
-# automated snapshots take over and this bucket can go.
+# Database backups: where the server put its final mongodumps of Atlas
+# (atlas/porchlight-final-*.tgz) on 2026-12-05, right before the move to
+# DocumentDB. DocumentDB's own snapshots (7 days, database.tf) took over
+# from there. The lifecycle below retires the dumps after 30 days and
+# deletes them 30 days later (by about 2027-02-03); then this bucket can go.
 # ---------------------------------------------------------------------
 
 resource "aws_s3_bucket" "db_backups" {

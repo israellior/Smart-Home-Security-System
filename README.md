@@ -51,9 +51,9 @@ flowchart LR
         API["API<br/>Node.js · Express<br/>REST + WebSocket"]
         IOT["AWS IoT Core<br/>MQTT · SQS inbox"]
         S3[("Amazon S3<br/>clips · faces · OTA")]
+        DB[("Amazon DocumentDB")]
     end
 
-    DB[("MongoDB Atlas")]
     LK["LiveKit Cloud<br/>SFU"]
 
     PI <-- "MQTT, X.509<br/>alerts · commands" --> IOT

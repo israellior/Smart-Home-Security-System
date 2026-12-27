@@ -57,9 +57,9 @@ resource "aws_instance" "api" {
   }
 }
 
-# The address every doorbell's DNS lookup lands on, and the one address
-# the Atlas access list allows. It survives the instance being replaced,
-# which is the whole reason to have one.
+# The server's fixed address: what api.<domain> pointed at before the
+# load balancer, and the way back to it (config.tf). It survives the
+# instance being replaced, which is the whole reason to have one.
 resource "aws_eip" "api" {
   domain = "vpc"
   tags   = { Name = "porchlight-api" }

@@ -4,7 +4,7 @@ How Porchlight runs in production, how to stand it up from nothing, and
 how to operate it afterwards.
 
 ```
- doorbell ─┐                                        ┌─> MongoDB Atlas (eu-west-1)
+ doorbell ─┐                                        ┌─> DocumentDB (private subnets)
  browser ──┼─ https/wss ─> api.<domain> ─> Caddy ─> API ─┼─> Amazon S3 (clips, faces, OTA)
            │              (EC2, eu-west-1, Elastic IP)   └─> LiveKit Cloud (tokens only)
            └─ https ────> <domain> (CloudFront + S3: the React app)
@@ -56,8 +56,6 @@ Once, in this order. Each step says what it needs from the previous one.
 - **Cloudflare**: buy the domain. Create an API token with
   *Zone → DNS → Edit* on that one zone and nothing else. Note the zone's
   **Zone ID** from its Overview page.
-- **Atlas**: a new project `porchlight-prod`, with an M0 cluster on
-  **AWS / eu-west-1**. Leave the IP access list empty for now.
 - **LiveKit**: a separate project for production, so dev tokens can
   never join prod rooms.
 - **Local tools**: Terraform
@@ -112,19 +110,28 @@ terraform apply tfplan
 Commit `.terraform.lock.hcl` afterwards. Then:
 
 ```bash
-terraform output public_ip          # -> step 5
+terraform output docdb_uri          # -> step 6, MONGODB_URI
 terraform output github_variables   # -> step 7
 ```
 
 The instance installs Docker on first boot, which takes a minute or two
 after `apply` returns.
 
-### 5. Let the server reach Atlas
+### 5. The database's users
 
-In `porchlight-prod` → *Network Access*, add `public_ip` as a `/32`
-entry. It's an Elastic IP, so it survives the instance being replaced.
-Create a database user, and build the connection string with
-`/porchlight` as the database name.
+Terraform made the database: DocumentDB Serverless (`database.tf`), in
+private subnets that only the servers can reach. Nobody logs in to it with
+a password. Each server logs in as its IAM role, so each role needs a
+database user, made once with the admin login (which AWS keeps in Secrets
+Manager):
+
+```bash
+uv run --no-project --with pymongo python infra/scripts/docdb_iam_user.py porchlight-api-instance
+uv run --no-project --with pymongo python infra/scripts/docdb_iam_user.py porchlight-server-task
+```
+
+The connection string is `terraform output docdb_uri`, and it holds no
+secret. See porchlight-backend/README.md, "DocumentDB".
 
 ### 6. Secrets
 
@@ -202,7 +209,8 @@ new account.
 
 porch-2's current certificate points at `http://192.168.0.219:4000`. Mint
 it again against production, from inside the container, since that's
-where the production secrets and the Atlas allowlist are:
+where the production secrets are, and the only place that can reach the
+database:
 
 ```bash
 aws ssm start-session --target <INSTANCE_ID>
@@ -267,7 +275,8 @@ container's last log lines.
 | EC2 t4g.small | $0 until 2026-12-31 (AWS free trial), about $12 after |
 | Public IPv4 (Elastic IP) | about $3.65 |
 | EBS 20 GB gp3, ECR, S3, CloudWatch | about $2 |
-| CloudFront (always free: 1 TB and 10M requests a month), ACM, Atlas M0, GitHub Actions | $0 |
+| DocumentDB Serverless (its 0.5 DCU floor) | about $33 |
+| CloudFront (always free: 1 TB and 10M requests a month), ACM, GitHub Actions | $0 |
 
 New-account credits cover all of it for the first months. The budget
 alarm emails at 80% of `monthly_budget_usd` (default $20).
@@ -276,20 +285,15 @@ alarm emails at 80% of `monthly_budget_usd` (default $20).
 
 In rough priority order:
 
-1. **No automatic database backups.** Atlas M0 has none. There is a bucket
-   for them (`porchlight-db-backups-…`: the server may only write to it, and
-   versioning keeps anything it overwrites), and one `mongodump` goes there
-   before the database moves to DocumentDB, whose snapshots then take over.
-2. **OS patching is manual.** Run `sudo dnf upgrade --releasever=latest -y`
+1. **OS patching is manual.** Run `sudo dnf upgrade --releasever=latest -y`
    in a session, or set up SSM Patch Manager.
-3. **Downtime per deploy** is a few seconds, longer when Atlas M0 fails TLS
-   handshakes on the cold pool. It's inherent to single-instance; see the
-   top of this file.
-4. **SES bounces and complaints aren't handled.** Nothing sends through
+2. **Downtime per deploy** is a few seconds. It's inherent to
+   single-instance; see the top of this file.
+3. **SES bounces and complaints aren't handled.** Nothing sends through
    SES yet. Once Cognito does, a mail that bounces is only logged by SES;
    if the bounce rate ever climbs, SES pauses sending for the account, so
    wire a configuration set's events to SNS before then.
-5. **Event alerts are push only.** The email channel for rings and motion
+4. **Event alerts are push only.** The email channel for rings and motion
    is still a stub (`channels/email.js`); SES now exists, so it can be
    finished - but it is the right carrier for a daily summary, not for
    every motion.
