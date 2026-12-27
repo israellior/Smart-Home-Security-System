@@ -84,7 +84,13 @@ Everything runs on your machine, with no AWS account and no secrets:
 - **Redis** (`valkey/valkey:9.2.2-alpine`) on `127.0.0.1:26379`, a one-node
   cluster, as ElastiCache Serverless is a cluster behind one address. Python
   publishes live news there and Node passes it on to the browsers' sockets,
-  so an event Python files reaches a browser connected to Node.
+  so an event Python files reaches a browser connected to Node. Each server
+  signs in as its own user, `porchlight-server` and `porchlight-api`, with
+  the access AWS gives it (`infra/terraform/redis.tf`), and with a pass
+  signed as in AWS for a cache AWS doesn't have (`porchlight-bench`): Node
+  signs with your `aws login` session, Python with stand-in keys
+  (`python.env`). The bench takes any pass; the servers' own tests check
+  them.
 - **a fake IoT Core** on `https://127.0.0.1:9443`, run by the tests
   themselves (`harness/fake_iot.py`): what the server publishes to a
   doorbell lands there, and the tests read it. HTTPS, because the server
@@ -151,7 +157,8 @@ good for a year, and ignored by git. Run it again when it runs out.
 
 The tests make and delete people through Cognito's admin API, and the
 server calls Cognito when someone signs out everywhere or leaves. Both use
-your `aws login` session (it lasts up to 12 hours):
+your `aws login` session (it lasts up to 12 hours), and Node signs its
+Redis passes with it:
 
 ```sh
 aws login --profile porchlight

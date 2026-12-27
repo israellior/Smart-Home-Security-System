@@ -1,5 +1,6 @@
 import { createCluster } from 'redis';
 import { tellBrowsers } from './index.js';
+import { redisSignIn } from './awsPass.js';
 
 /**
  * Live news from the Python server, passed to the browsers on this process.
@@ -18,6 +19,8 @@ import { tellBrowsers } from './index.js';
  * Only with REDIS_URL. Without it, nothing listens and everything else runs
  * exactly as before. A cluster client because ElastiCache Serverless is a
  * cluster; sharded pub/sub (SSUBSCRIBE) because that is what it runs inside.
+ * In AWS it signs in with the instance role, as the database does
+ * (awsPass.js, with REDIS_IAM_CACHE).
  * See docs/backend-rewrite-plan.md, "Live connections".
  */
 
@@ -41,14 +44,25 @@ export function startNews() {
     console.log('No REDIS_URL: live news from the Python server is off');
     return;
   }
+  let signIn;
+  try {
+    signIn = redisSignIn(process.env);
+  } catch (err) {
+    // Not worth stopping the server for: everything but live news from
+    // the Python server works without it.
+    console.error('Live news from the Python server is off:', err.message);
+    return;
+  }
   stopped = false;
-  connect(url);
+  connect(signIn);
 }
 
-async function connect(url) {
+async function connect(signIn) {
+  const { url, credentialsProvider } = signIn;
   const next = createCluster({
     rootNodes: [{ url }],
     defaults: {
+      ...(credentialsProvider && { credentialsProvider }),
       socket: {
         // rediss:// in AWS (Serverless only takes TLS); the nodes the
         // cluster names have to be reached the same way as the first.
@@ -68,7 +82,7 @@ async function connect(url) {
   } catch (err) {
     console.error('Could not listen for live news on Redis:', err.message);
     next.destroy();
-    if (!stopped) retry = setTimeout(() => connect(url), RETRY_START_MS).unref();
+    if (!stopped) retry = setTimeout(() => connect(signIn), RETRY_START_MS).unref();
     return;
   }
 

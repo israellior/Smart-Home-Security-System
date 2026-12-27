@@ -66,7 +66,15 @@ async def open_resources(
     # Every call out has a deadline. No redirects: a push service or Cognito
     # that redirects has nothing this server should follow.
     http = httpx2.AsyncClient(timeout=httpx2.Timeout(10.0), follow_redirects=False, transport=http_transport)
-    shared = redis.connect(settings.redis_url.get_secret_value()) if settings.redis_url else None
+    shared = (
+        redis.connect(
+            settings.redis_url.get_secret_value(),
+            iam_cache=settings.redis_iam_cache,
+            region=settings.aws_region,
+        )
+        if settings.redis_url
+        else None
+    )
     if news is None:
         news = RedisNews(shared) if shared is not None else NoNews()
     background = Background()

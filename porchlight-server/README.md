@@ -34,7 +34,9 @@ Under them is what every module will share:
 - rate limits, kept in that database so that every copy counts together;
 - Redis, for live news to the browsers (Node holds their sockets and passes
   the news on, from `porchlight:browsers`) and for leases, so that one copy
-  does a job meant to be done once;
+  does a job meant to be done once. In AWS it signs in with the task role,
+  as the database does: each connection shows a pass it signs itself, good
+  for 15 minutes, so no password exists;
 - work after the answer (an alert's pushes) and work on a timer (the hourly
   clean-up), finished or stopped cleanly at shutdown;
 - JSON logs with a request id;
@@ -71,6 +73,7 @@ setting (see `src/porchlight/shared/settings.py`). The api needs
 | `RELEASE_TOKEN` | publishing answers 503, "not configured" |
 | `STORAGE_BUCKET`, with `AWS_REGION` or `STORAGE_ENDPOINT` (a stand-in such as the bench's S3Mock) | registering a release, the clip upload and playback answer 503. `STORAGE_ACCESS_KEY_ID` and `STORAGE_SECRET_ACCESS_KEY` (both or neither) sign for a stand-in; without them the SDK finds its own, the task role on ECS |
 | `REDIS_URL` (`rediss://` for TLS) | live news reaches nobody, and every copy runs the hourly clean-up (harmless, but wasted work with more than one). A Redis that can't be reached never fails a request |
+| `REDIS_IAM_CACHE` (the ElastiCache cache's name), with `REDIS_URL` naming a user and no password (`rediss://porchlight-server@<address>:6379`) and `AWS_REGION` | Redis is signed in to without a password, as on the bench. Set without those, it stops the api at startup |
 | `CLIENT_ORIGIN` | CORS allows `http://localhost:5173` |
 
 The contract tests' bench has a ready settings file. From this folder:
@@ -96,10 +99,11 @@ tests' bench (`127.0.0.1:27117`, started by its `compose.yaml`) unless
 `PORCHLIGHT_TEST_MONGODB_URI` names another. Each run makes its own
 database and drops it at the end. With no database, those tests are skipped
 on a laptop. CI sets `PORCHLIGHT_TEST_REQUIRE_MONGODB=1`, so there they fail
-instead. Two tests go through a real Redis, the bench's (`127.0.0.1:26379`)
+instead. Three tests go through a real Redis, the bench's (`127.0.0.1:26379`)
 or `PORCHLIGHT_TEST_REDIS_URL`, and are skipped without one
 (`PORCHLIGHT_TEST_REQUIRE_REDIS=1` fails them instead); the rest hear live
-news in memory. Nothing in the tests reaches the internet: Cognito and the
+news in memory. The AWS pass is checked against one Node's tests hold too
+(`test/awsPass.test.js`), so the two servers sign the same way. Nothing in the tests reaches the internet: Cognito and the
 push services are fakes, a delivered notification is decrypted the way a
 browser would decrypt it, and the clips' bucket is held in memory.
 

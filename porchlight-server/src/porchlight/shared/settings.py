@@ -2,13 +2,14 @@
 
 Names match the Node server's where both have the setting (CLIENT_ORIGIN,
 PORT, MONGODB_URI, COGNITO_*, VAPID_*, RELEASE_TOKEN, STORAGE_*,
-AWS_REGION, REDIS_URL), so one place's configuration means
+AWS_REGION, REDIS_URL, REDIS_IAM_CACHE), so one place's configuration means
 the same thing to either server. Case doesn't matter: CLIENT_ORIGIN and
 client_origin are the same setting.
 """
 
 from functools import cache
 from typing import Self
+from urllib.parse import urlsplit
 
 from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -89,6 +90,11 @@ class Settings(BaseSettings):
     (ElastiCache Serverless only takes TLS). Without it the news goes nowhere
     and every lease is granted, which is right for a single copy."""
 
+    redis_iam_cache: str | None = None
+    """The ElastiCache Serverless cache's name, to sign in to it with the task
+    role (shared/redis.py, AwsPass) as REDIS_URL's user, which then has no
+    password. Unset on the bench, whose Redis takes anyone."""
+
     @property
     def storage_configured(self) -> bool:
         return self.storage_bucket is not None and (self.aws_region or self.storage_endpoint) is not None
@@ -103,6 +109,13 @@ class Settings(BaseSettings):
             raise ValueError(
                 "STORAGE_ACCESS_KEY_ID and STORAGE_SECRET_ACCESS_KEY go together: set both, or neither."
             )
+        if self.redis_iam_cache is not None:
+            parts = urlsplit(self.redis_url.get_secret_value()) if self.redis_url else None
+            if parts is None or not parts.username or parts.password is not None or not self.aws_region:
+                raise ValueError(
+                    "REDIS_IAM_CACHE takes REDIS_URL with a user and no password"
+                    " (rediss://<user>@<address>:6379), and AWS_REGION."
+                )
         return self
 
 
