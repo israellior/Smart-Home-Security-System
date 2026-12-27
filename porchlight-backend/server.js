@@ -6,7 +6,6 @@ import { connectDB, ensureIndexes } from './src/config/db.js';
 import { attachSignaling } from './src/signaling/index.js';
 import { startNews, stopNews } from './src/signaling/news.js';
 import { checkClockSkew } from './src/config/media.js';
-import { startRetentionSweep } from './src/services/events/retention.js';
 import { startUpdateSchedule } from './src/services/updates/index.js';
 import { startDeviceInbox, stopDeviceInbox } from './src/devicelink/inbox.js';
 
@@ -53,9 +52,9 @@ async function main() {
   // from taking alerts.
   checkClockSkew();
 
-  // Activity keeps a week of what nobody saved. Hourly, and first a couple
-  // of minutes after start so a deploy brings the doorbells back first.
-  startRetentionSweep();
+  // Activity's week (deleting what nobody saved) is the Python server's
+  // hourly sweep since 2026-12-27, when events moved there
+  // (porchlight-server/src/porchlight/events/_retention.py).
 
   // Software updates: finishes trials, gives up on silent updates, and
   // offers the latest release to doorbells in their 3am hour.

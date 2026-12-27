@@ -102,11 +102,12 @@ variable "push_to_python_percent" {
 variable "events_to_python_percent" {
   description = "The share of events and clips requests (0-100) the load balancer sends to the Python server; the rest go to Node."
   type        = number
-  # Step 4, module 3: 0 while the Python server is tried through the test
-  # header. Either server may take any one request (the contract tests run
-  # them mixed), so a share can be tried first. 0 is the way back while
-  # Node still has the routes (server.tf, event_routes).
-  default = 0
+  # Step 4, module 3: 0 while the Python server was tried through the test
+  # header (2026-12-27: the same 401s as Node on every event and clip
+  # route), then 100. Either server may take any one request (the contract
+  # tests run them mixed), so a share could be tried first. 0 is the way
+  # back while Node still has the routes (server.tf, event_routes).
+  default = 100
 
   validation {
     condition     = var.events_to_python_percent >= 0 && var.events_to_python_percent <= 100 && floor(var.events_to_python_percent) == var.events_to_python_percent

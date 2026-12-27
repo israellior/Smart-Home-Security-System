@@ -4,10 +4,10 @@
     stored    confirmed and checked against the bucket: playable
 
 Kept exactly as Node's model has them (models/Clip.js), because Node's
-recordings write them too and Node's retention sweep deletes them until it
-stops. A collection of its own, not part of the event, because asking for a
-grant carries nothing but the doorbell and the eventId: a clip may arrive
-before its alert, or with none at all, and the confirm makes the event.
+recordings write them too. A collection of its own, not part of the event,
+because asking for a grant carries nothing but the doorbell and the eventId:
+a clip may arrive before its alert, or with none at all, and the confirm
+makes the event.
 """
 
 from collections.abc import Sequence
