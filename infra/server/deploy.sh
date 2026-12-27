@@ -21,7 +21,10 @@ export HOME="${HOME:-/root}"
 IMAGE="${1:?usage: deploy.sh <image-uri>}"
 BUNDLE="$(cd "$(dirname "$0")" && pwd)"
 ROOT=/opt/porchlight
-HEALTH_TIMEOUT_S=150   # Atlas M0 can take several retries to connect
+# A healthy start on DocumentDB takes seconds; the rest is room for a few
+# of db.js's start-up retries. A release that is not up by then is rolled
+# back.
+HEALTH_TIMEOUT_S=90
 
 # The API refuses to be useful without these; see render-env.py.
 REQUIRED_APP=(

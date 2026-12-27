@@ -1,11 +1,7 @@
-# Everything GitHub Actions needs, and the one address Atlas must allow.
-# None of these are secrets - they go in the `production` environment's
-# *variables*, not its secrets. See infra/README.md.
-
-output "public_ip" {
-  description = "Add this to the production Atlas project's IP access list."
-  value       = aws_eip.api.public_ip
-}
+# Everything GitHub Actions needs, and a few addresses for setting up and
+# checking by hand. None of these are secrets - they go in the
+# `production` environment's *variables*, not its secrets. See
+# infra/README.md.
 
 output "api_url" {
   value = "https://${local.api_host}"

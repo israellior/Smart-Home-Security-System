@@ -1,5 +1,6 @@
 # ---------------------------------------------------------------------
-# The database: Amazon DocumentDB (MongoDB Atlas until the move to AWS).
+# The database: Amazon DocumentDB since 2026-12-05 (MongoDB Atlas before
+# that, deleted 2026-12-27).
 #
 # It lives in two private subnets: no route to the internet at all, and
 # no NAT gateway either, because a database never starts a connection -

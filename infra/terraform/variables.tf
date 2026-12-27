@@ -1,5 +1,5 @@
 variable "region" {
-  description = "Same region as the Atlas cluster, so every query stays in-region."
+  description = "Where everything runs: the servers, DocumentDB, Redis, S3 and IoT Core."
   type        = string
   default     = "eu-west-1"
 }
