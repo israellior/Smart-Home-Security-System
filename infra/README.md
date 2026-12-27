@@ -6,7 +6,7 @@ how to operate it afterwards.
 ```
  doorbell ─┐                                        ┌─> DocumentDB (private subnets)
  browser ──┼─ https/wss ─> api.<domain> ─> Caddy ─> API ─┼─> Amazon S3 (clips, faces, OTA)
-           │              (EC2, eu-west-1, Elastic IP)   └─> LiveKit Cloud (tokens only)
+           │              (EC2, eu-west-1, Elastic IP)   └─> Kinesis Video Streams (live view)
            └─ https ────> <domain> (CloudFront + S3: the React app)
 ```
 
@@ -56,8 +56,6 @@ Once, in this order. Each step says what it needs from the previous one.
 - **Cloudflare**: buy the domain. Create an API token with
   *Zone → DNS → Edit* on that one zone and nothing else. Note the zone's
   **Zone ID** from its Overview page.
-- **LiveKit**: a separate project for production, so dev tokens can
-  never join prod rooms.
 - **Local tools**: Terraform
   (`winget install Hashicorp.Terraform`), and the
   [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html)
@@ -138,9 +136,6 @@ secret. See porchlight-backend/README.md, "DocumentDB".
 ```bash
 infra/scripts/put-secret.sh MONGODB_URI
 infra/scripts/put-secret.sh CLAIM_CODE_PEPPER --generate   # once, ever - see below
-infra/scripts/put-secret.sh LIVEKIT_URL
-infra/scripts/put-secret.sh LIVEKIT_API_KEY
-infra/scripts/put-secret.sh LIVEKIT_API_SECRET
 
 # Storage: the key of the porchlight-storage IAM user, which Terraform
 # made. Create it in the console (IAM -> Users -> porchlight-storage ->

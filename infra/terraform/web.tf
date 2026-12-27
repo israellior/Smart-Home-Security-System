@@ -74,7 +74,6 @@ locals {
   # The content security policy lists every origin the app talks to, and
   # nothing else:
   #   api.<domain>              the API (https) and the signaling socket (wss)
-  #   *.livekit.cloud           live video - LiveKit signaling and region lookup
   #   *.kinesisvideo.<region>   live video - KVS signaling, the socket a viewer
   #                             opens with the URL the API signed for it
   #   the storage bucket        clip playback (<video src>) and recording
@@ -101,7 +100,7 @@ locals {
     # refreshing), and its API, for managing your own passkeys,
     # authenticator app and password. Signing in itself is a navigation,
     # which connect-src does not govern.
-    "connect-src 'self' https://${local.api_host} wss://${local.api_host} https://*.livekit.cloud wss://*.livekit.cloud wss://*.kinesisvideo.${var.region}.amazonaws.com ${local.storage_origin} https://${local.auth_host} https://cognito-idp.${var.region}.amazonaws.com",
+    "connect-src 'self' https://${local.api_host} wss://${local.api_host} wss://*.kinesisvideo.${var.region}.amazonaws.com ${local.storage_origin} https://${local.auth_host} https://cognito-idp.${var.region}.amazonaws.com",
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

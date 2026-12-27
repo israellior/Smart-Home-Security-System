@@ -19,11 +19,12 @@ export const VIEWERS_CHANGED = 'calls:viewers';
 export const CALL_LIVE_CHANGED = 'calls:live';
 
 /**
- * Whether a doorbell's calls go through KVS. Per doorbell, by what its hello
- * said it can do: a doorbell on a release from before KVS never says so and
- * stays on LiveKit, which is what makes this server safe to deploy first.
+ * Whether a doorbell can take a live call: KVS is set up on this server, and
+ * the doorbell's hello said it runs porchlight-call (`kvsCall`). One on a
+ * release from before KVS never says so, and live view tells its viewer it
+ * needs an update.
  */
-export function usesKvs(device) {
+export function canCall(device) {
   return videoConfigured && device?.firmware?.kvsCall === true;
 }
 
@@ -39,9 +40,7 @@ export const sessions = createViewerSessions({
   // A viewer who has gone has stopped talking. Only their own session's
   // floor: the same person still talking on another screen keeps it.
   onSessionEnded: ({ deviceKey, userId, clientId }) => {
-    releaseFloor(deviceKey, userId, clientId).catch((err) =>
-      console.error(`Could not release the talk floor on ${deviceKey}:`, err.message)
-    );
+    releaseFloor(deviceKey, userId, clientId);
   }
 });
 

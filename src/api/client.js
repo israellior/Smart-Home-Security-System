@@ -183,11 +183,11 @@ export const api = {
   getClipUrl: (token, deviceId, eventId) =>
     request(`/devices/${deviceId}/events/${encodeURIComponent(eventId)}/clip`, { token }),
 
-  // The way in to the doorbell's call - a KVS viewer session or a LiveKit
-  // token, `via` says which. Asking is also what nudges the doorbell to stop
-  // recording and start the call, so it is a POST rather than a GET - it has
-  // an effect beyond handing something back. `clientId`, on KVS, is the same
-  // viewer asking for a fresh URL for the session it already has.
+  // The way in to the doorbell's call: a KVS viewer session. Asking is also
+  // what nudges the doorbell to stop recording and start the call, so it is
+  // a POST rather than a GET - it has an effect beyond handing something
+  // back. `clientId` is the same viewer asking for a fresh URL for the
+  // session it already has.
   startLive: (token, deviceId, { clientId } = {}) =>
     request(`/devices/${deviceId}/live`, {
       method: 'POST',

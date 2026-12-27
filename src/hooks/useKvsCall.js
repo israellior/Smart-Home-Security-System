@@ -4,8 +4,8 @@ import { KvsViewer } from '../lib/kvsViewer';
 import { micErrorMessage, noMicrophoneMessage } from '../lib/micError';
 
 /**
- * A live view through Amazon KVS: useLiveView's engine for doorbells that
- * run their calls there (POST /live answered `via: 'kvs'`).
+ * A live view through Amazon KVS: the call behind useLiveView, started with
+ * POST /live's answer.
  *
  * The doorbell joins its own signaling channel; AWS's storage session copies
  * its picture to up to three viewers and mixes their voices back to it. The
@@ -30,7 +30,7 @@ import { micErrorMessage, noMicrophoneMessage } from '../lib/micError';
  * the moment the floor says someone else has it.
  *
  * Takes the <video> and <audio> refs from useLiveView, which owns them, so
- * a track always has somewhere to go whichever engine is running.
+ * a track always has somewhere to go.
  */
 
 const IDLE = 'idle';
@@ -38,9 +38,12 @@ const CONNECTING = 'connecting';
 const LIVE = 'live';
 const ERROR = 'error';
 
-// As for LiveKit (see useLiveKitCall): past the far end of a healthy start -
-// the recorder handing over the camera, porchlight-call starting (about
-// five seconds), the join (about two) - and short of "the app is broken".
+// How long to wait for a picture before saying so. `deviceOnline` cannot
+// promise a call (see POST /live), so without this a doorbell that has just
+// lost power would show "Connecting..." forever. Past the far end of a
+// healthy start - the recorder handing over the camera, porchlight-call
+// starting (about five seconds), the join (about two) - and short of "the
+// app is broken".
 const ANSWER_TIMEOUT_MS = 18_000;
 
 // How often `watching` is said: while waiting for a picture, and once there
@@ -168,11 +171,6 @@ export function useKvsCall(token, deviceId, { videoRef, audioRef, signal, me }) 
       const { token: t, deviceId: d } = ctx.current;
       const grant = await api.startLive(t, d, { clientId: c.clientId });
       if (call.current !== c) return null;
-      if (grant.via !== 'kvs') {
-        // The doorbell went back to software from before KVS.
-        end(c, 'The live view changed. Open it again.');
-        return null;
-      }
       // The server opens a new session if the old one had ended; the new one
       // is joined like any other, and its offer replaces the connection.
       c.clientId = grant.clientId;
@@ -258,8 +256,8 @@ export function useKvsCall(token, deviceId, { videoRef, audioRef, signal, me }) 
     }
 
     /*
-     * Push to talk. As on LiveKit: the microphone is asked for while the
-     * press is still a press, alongside the floor rather than after it, and
+     * Push to talk. The microphone is asked for while the press is still
+     * a press, alongside the floor rather than after it, and
      * whichever half succeeded is undone if the other did not or the button
      * was let go meanwhile.
      */
@@ -338,7 +336,7 @@ export function useKvsCall(token, deviceId, { videoRef, audioRef, signal, me }) 
     return { begin, end, sendWatching, startTalking, stopTalking };
   }, [detach, videoRef, audioRef]);
 
-  // Leaving the page or switching doorbells ends the call, as on LiveKit.
+  // Leaving the page or switching doorbells ends the call.
   useEffect(() => detach, [detach]);
   useEffect(() => {
     detach();

@@ -2,10 +2,10 @@
  * Who is watching each doorbell through KVS, and what its call should do
  * about it.
  *
- * With LiveKit the room knew who was in it, so the doorbell's script could
- * see the last viewer leave and end the call itself. In KVS Multi-viewer the
- * doorbell's only peer is AWS's storage session, which tells it nothing about
- * viewers - so this keeps the list, and decides three things from it:
+ * In KVS Multi-viewer the doorbell's only peer is AWS's storage session,
+ * which tells it nothing about viewers, so it cannot see the last one leave
+ * and end the call itself. This keeps the list instead, and decides three
+ * things from it:
  *
  *   - when to join a viewer to the storage session: once its socket to the
  *     channel is open (its first `watching`) and the doorbell has said it is

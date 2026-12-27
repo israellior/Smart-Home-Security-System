@@ -1,6 +1,6 @@
 /*
- * Microphone trouble, in words a person can act on. Shared by both live-view
- * engines (useLiveKitCall, useKvsCall).
+ * Microphone trouble, in words a person can act on. For the live view's
+ * push-to-talk (useKvsCall).
  */
 
 /**

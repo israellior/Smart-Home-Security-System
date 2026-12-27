@@ -99,8 +99,8 @@ Everything runs on your machine, with no AWS account and no secrets:
 - **the Node API** on `localhost:4400`, configured by `bench/node.env`, plus
   `bench/cognito.env` for sign-in. Its doorbell link points at the two
   stand-ins, and IoT Core's control plane (issuing certificates) at an
-  address nothing answers at, so nothing reaches AWS. KVS, LiveKit and push
-  are off because their settings are missing. It has a test-only release
+  address nothing answers at, so nothing reaches AWS. KVS and push are off
+  because their settings are missing. It has a test-only release
   token, so the tests can publish releases to it.
 - **the Python server** on `localhost:8000`, configured by
   `bench/python.env` plus `bench/cognito.env`. It shares the bench's Mongo

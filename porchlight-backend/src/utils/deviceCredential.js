@@ -28,7 +28,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 const CREDENTIAL_PREFIX = 'pl';
 const SECRET_BYTES = 32;
 
-// Lowercase slug: it appears in URLs, in LiveKit room names, and inside
+// Lowercase slug: it appears in URLs, in KVS channel names, and inside
 // the credential itself, where an underscore would break parsing.
 const DEVICE_ID_PATTERN = /^[a-z0-9][a-z0-9-]{1,31}$/;
 
@@ -51,8 +51,8 @@ export function normalizeDeviceId(value) {
  * credential is 32 bytes straight from the OS CSPRNG. There is no
  * dictionary to run against it, and no amount of stretching improves on
  * 256 bits of entropy. What the slowness would cost is real - roughly
- * 100ms added to every media-token mint, every clip upload and every
- * socket reconnect, on every doorbell in the fleet.
+ * 100ms added to every clip upload and every certificate request, on
+ * every doorbell in the fleet.
  *
  * People's passwords are Amazon Cognito's, hashed there. The rule is
  * about the entropy of the secret, not about who keeps it.

@@ -11,7 +11,7 @@
 ![Node.js](https://img.shields.io/badge/Node.js-339933?logo=nodedotjs&logoColor=white)
 ![Express](https://img.shields.io/badge/Express-000000?logo=express&logoColor=white)
 ![MongoDB](https://img.shields.io/badge/MongoDB-47A248?logo=mongodb&logoColor=white)
-![WebRTC](https://img.shields.io/badge/WebRTC%20·%20LiveKit-333333?logo=webrtc&logoColor=white)
+![WebRTC](https://img.shields.io/badge/WebRTC%20·%20Kinesis%20Video%20Streams-333333?logo=webrtc&logoColor=white)
 ![AWS](https://img.shields.io/badge/AWS-232F3E?logo=amazonwebservices&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
 ![Terraform](https://img.shields.io/badge/Terraform-7B42BC?logo=terraform&logoColor=white)
@@ -32,7 +32,7 @@ Someone rings the doorbell → every phone on that doorbell gets a notification,
 
 | | |
 |---|---|
-| 📹 **Live view and two-way talk** | 30 fps video and audio over WebRTC through a LiveKit SFU — many viewers, one upload from the Pi |
+| 📹 **Live view and two-way talk** | Video and audio over WebRTC through Amazon Kinesis Video Streams — up to three viewers, one upload from the Pi |
 | 🔔 **Instant alerts** | Rings and motion as Web Push notifications, on Android and iPhone (installable PWA) |
 | 🧍 **Person detection** | On-device TensorFlow Lite model, so a passing car does not wake your phone |
 | 🙂 **Known faces** | Add people with a Face ID–style scan in the app; the doorbell recognizes them and rings by name |
@@ -52,9 +52,8 @@ flowchart LR
         IOT["AWS IoT Core<br/>MQTT · SQS inbox"]
         S3[("Amazon S3<br/>clips · faces · OTA")]
         DB[("Amazon DocumentDB")]
+        KVS["Kinesis Video Streams<br/>WebRTC"]
     end
-
-    LK["LiveKit Cloud<br/>SFU"]
 
     PI <-- "MQTT, X.509<br/>alerts · commands" --> IOT
     IOT <-- "queue in · publish out" --> API
@@ -63,13 +62,13 @@ flowchart LR
     API -. "Web Push" .-> APP
     PI -- "pre-signed upload" --> S3
     APP -- "signed playback" --> S3
-    PI == "one video stream up" ==> LK
-    LK == "a copy to each viewer" ==> APP
+    PI == "one video stream up" ==> KVS
+    KVS == "a copy to each viewer" ==> APP
 ```
 
 **Two rules shape everything:**
 
-1. **The API carries no video and no clips.** Video goes through LiveKit; clips go straight from the Pi to storage on a pre-signed URL. Apart from small face photos on their way to storage, the server only issues credentials and records facts, so one small instance is enough.
+1. **The API carries no video and no clips.** Video goes through Kinesis Video Streams; clips go straight from the Pi to storage on a pre-signed URL. Apart from small face photos on their way to storage, the server only issues credentials and records facts, so one small instance is enough.
 2. **Alerts and clips travel on separate channels**, because they fail differently. A doorbell press must arrive in under a second; a 15 s clip is megabytes and can wait. On a single channel, an upload would delay a ring.
 
 ## Engineering highlights
@@ -84,9 +83,9 @@ flowchart LR
 
 | Layer | Technologies |
 |---|---|
-| Frontend | React, Vite, CSS Modules, Service Worker (PWA), Web Push, MediaPipe (in-browser face scan), LiveKit client, Amplify Auth |
+| Frontend | React, Vite, CSS Modules, Service Worker (PWA), Web Push, MediaPipe (in-browser face scan), WebRTC, Amplify Auth |
 | Backend | Node.js, Express, MongoDB / Mongoose (10 models), AWS IoT Core (MQTT) and SQS for the doorbells, WebSocket signaling for the app, Amazon Cognito (managed login, passkeys, TOTP, Google) |
-| Infrastructure | AWS (EC2, ECR, S3, CloudFront, ACM, Cognito, IoT Core, SQS, SES, IAM, SSM, CloudWatch), Terraform, Docker, Caddy, Cloudflare (DNS), LiveKit Cloud |
+| Infrastructure | AWS (EC2, ECS, ALB, ECR, S3, CloudFront, ACM, Cognito, IoT Core, Kinesis Video Streams, SQS, SES, DocumentDB, ElastiCache, IAM, SSM, CloudWatch), Terraform, Docker, Caddy, Cloudflare (DNS) |
 | CI/CD | GitHub Actions with OIDC, Dependabot |
 | Device | C++20, Python, GStreamer, TensorFlow Lite, Buildroot — see the [device repo](https://github.com/israellior/Smart-Home-Security-System-Device) |
 

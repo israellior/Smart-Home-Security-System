@@ -123,7 +123,7 @@ by verified email (`services/identity.js`).
 | DELETE | `/devices/:deviceId/record` (auth) | Give it back — holder only |
 | POST   | `/devices/:deviceId/recordings` (auth) | `{ bytes, durationMs }` → `{ eventId, url, … }`, a PUT grant for a live-view recording |
 | POST   | `/devices/:deviceId/recordings/:eventId/confirm` (auth) | Recording uploaded → it appears in Activity |
-| POST   | `/devices/:deviceId/live`   (auth) | The way in to the doorbell's call - a KVS viewer session or a LiveKit token - and asks the doorbell for it |
+| POST   | `/devices/:deviceId/live`   (auth) | The way in to the doorbell's call - a KVS viewer session - and asks the doorbell for it |
 | POST   | `/devices/:deviceId/talk`   (auth) | Take the microphone (last press wins) |
 | DELETE | `/devices/:deviceId/talk`   (auth) | Give it back — holder only |
 | POST   | `/devices/:deviceId/update` (auth) | Install the latest release now instead of tonight → 202 |
@@ -133,8 +133,6 @@ by verified email (`services/identity.js`).
 | POST   | `/releases`         (release token) | `{ version, notes, bytes, sha256 }` → a PUT grant for the bundle |
 | POST   | `/releases/:version/publish` (release token) | Bundle uploaded and the right size → offered to every doorbell |
 | GET    | `/devices/:deviceId/self` (device) | What the Pi can see about itself. Device credential, not a user's token |
-| POST   | `/devices/:deviceId/media-token/publisher` (device) | Camera + mic up, cannot subscribe |
-| POST   | `/devices/:deviceId/media-token/listener` (device) | Subscribe only, publishes nothing |
 | POST   | `/clips/:eventId/upload-url` (device) | `{ bytes }` → a short-lived PUT grant for exactly that many bytes |
 | POST   | `/clips/:eventId/confirm`   (device) | `{ kind, at, durationMs, partial, bytes }` → 204 |
 
@@ -247,8 +245,7 @@ endpoint that reads a credential back — not for the owner, not for the device.
 **SHA-256, not bcrypt**, for device secrets. bcrypt is slow to make guessing a
 *human-chosen* password expensive; a device credential is 32 bytes from the
 CSPRNG, where there is no dictionary and stretching buys nothing. The slowness
-would cost ~100ms on every media-token mint, clip upload and socket reconnect
-in the fleet. People's passwords are Cognito's, hashed there — the rule is
+would cost ~100ms on every clip upload and certificate request in the fleet. People's passwords are Cognito's, hashed there — the rule is
 about the secret's entropy, not about who keeps it.
 
 **The deviceId rides inside the credential** (`pl_<deviceId>_<secret>`), so
@@ -688,7 +685,7 @@ CORS story — for the app. It carries new events, clips, presence, the Wi-Fi
 signal and who is watching, talking or recording **out** to anyone with a
 doorbell open, and a KVS viewer's `watching` and `leave` **in**. It carries no
 media and none of the call's own signaling - that goes between the browser and
-AWS (or LiveKit).
+AWS.
 
 Every connection opens with a `hello` — `{ role: 'browser', deviceId, token }`
 — and is closed after ten seconds if it doesn't send one. The access token and
@@ -720,11 +717,11 @@ socket registry, so the rules stay testable without a server.
 
 ## Live video and talk
 
-Two ways, chosen per doorbell until LiveKit goes (step 6 of the AWS
-migration): **KVS** for a doorbell whose hello says `kvsCall: true`, LiveKit
-for every other. `POST /live` answers `via: 'kvs' | 'livekit'` and the app
-follows it. Deploying this server first is safe for that reason: no doorbell
-from before KVS ever says it can.
+Through **KVS WebRTC**, for a doorbell whose hello says `kvsCall: true` -
+every release since release-26. LiveKit carried the calls before that and was
+removed on 2026-12-27 (step 6 of the AWS migration); a doorbell on an older
+release is told it needs a software update (`409`). `POST /live` still
+answers `via: 'kvs'`, for app versions that check it.
 
 ### KVS WebRTC, Multi-viewer
 
@@ -789,122 +786,37 @@ was accepted when KVS was chosen, since only members can watch at all.
 `VIDEO_CREDENTIALS_ENDPOINT` and `VIDEO_ROLE_ALIAS` turn it on: both or
 neither, from `infra/terraform/config.tf`. The API's role reaches
 `porchlight-*` channels and streams only, and can never be a master.
-
-### LiveKit
-
-LiveKit Cloud carries the media. The Pi publishes one stream and LiveKit
-copies it out to each viewer; both ends connect **outward**, so no home
-router has to accept an incoming connection and no TURN relay is needed.
-This server is never in the media path — it mints tokens and decides who may
-speak.
-
-Minting is **local signing**: the API key and secret never leave the server
-and there is no call to LiveKit to issue a token, which is why tokens can be
-two minutes long without costing a round trip.
-
-### Four kinds, and the differences are the security model
-
-| kind | identity | canPublish | canSubscribe |
-|---|---|---|---|
-| device publisher | `device:<id>:pub` | **camera + mic only** | **false** |
-| device listener | `device:<id>:sub` | false | true |
-| viewer | `user:<uid>:<session>` | false | true |
-| talker | `user:<uid>:<session>` | **microphone only** | true |
-
-**A viewer's identity is per session, not per person.** LiveKit allows one
-participant per identity in a room and disconnects the older one, so plain
-`user:<uid>` meant the same account on a phone and a laptop knocked each other
-out of the call. The person stays the prefix; that is what the device's
-`is_viewer()` and the app's "who is watching" read, and the token's `name` is
-the user's name so the other viewers can show it.
-
-**The Pi is two participants, not one**, and that leaks into the UI. The
-`:sub` half publishes nothing, ever — so anything asking "is the camera
-there yet?" must key on **a video track**, never on participant count.
-Counting would see two and conclude the camera had arrived, or see one and
-wait forever, depending on which connected first. The mirror rule applies on
-the device: it must skip `device:` identities when deciding who its audience
-is, or it counts itself and the call never ends.
-
-**The Pi holds two tokens, not one.** Split this way the publishing half
-*literally cannot* subscribe — `canSubscribe: false` is a claim inside the
-token that LiveKit rejects on, not a policy this server enforces. A leaked
-publisher token can't be turned into a way to watch the house. The split also
-lands cleanly on the two processes already running on the Pi.
-
-**Only the talker publishes, and only audio.** `canPublishSources` supersedes
-`canPublish` in LiveKit, so listing `microphone` alone is a whitelist rather
-than a request: never camera, never screen share.
-
-Permissions are looked up **by kind in a table** rather than assembled from
-arguments, so no call site can ask for "publisher, but also able to
-subscribe".
+Without them the live endpoints return **503** and the rest of the app runs
+normally.
 
 ### Push-to-talk, last press wins
 
-Holding takes the floor from whoever had it; releasing gives it up. 1–5
-viewers with typically one talking — a queue would be machinery for a
+Holding takes the floor from whoever had it; releasing gives it up. Up to
+three viewers with typically one talking — a queue would be machinery for a
 situation that doesn't arise, and being cut off is self-regulating among
 people who know each other.
 
-Three details that matter more than they look:
-
-- **Revoke before grant**, so two microphones are never live at once. A
-  doorbell with two people talking into it is worse than a moment of silence.
-- **Permissions change on the live session** via `updateParticipant`, not by
-  issuing a new token. A token swap would tear down and rebuild the
-  connection — a second of dead air every time somebody spoke.
-- **Floors expire after a minute and release when the holder's socket
-  drops.** Closing a laptop mid-sentence is the ordinary way a turn ends; the
-  alternative is a floor nobody can take back. Only the holder may release,
-  so a stale release from someone already cut off can't silence whoever took
-  it from them.
-- **The floor belongs to a session.** `POST /talk` carries the browser's own
-  participant `identity`, checked to be one of the caller's; the grant goes to
-  that participant only. A socket dropping releases the floor only if that
-  person has no other tab open on the doorbell, since the browser socket
-  cannot say which session it was.
-
-Asking for a viewer token also sends `viewer-requested` to the doorbell —
-requesting a token *is* the intent to watch, and relying on the browser's own
-socket for that cue would be one more thing that has to be up.
+- **The floor belongs to a session.** `POST /talk` carries the session's
+  `clientId` as its `identity`, checked to be one of the caller's: the same
+  person on a phone and a laptop is two sessions, and only the one pressing
+  gets the microphone.
+- **Floors expire after a minute and release when the holder goes** - their
+  session ending, or their socket dropping with no other tab of theirs open
+  on the doorbell. Closing a laptop mid-sentence is the ordinary way a turn
+  ends; the alternative is a floor nobody can take back. Only the holder may
+  release, so a stale release from someone already cut off can't silence
+  whoever took it from them.
 
 ### Frontend
 
-`livekit-client` is roughly three times the size of the rest of this app, so
-`LiveView` is loaded with `React.lazy`. Inline it would be downloaded by
-everyone opening any page to serve the one thing they may never press; split,
-the main bundle stays ~198KB and the 565KB chunk arrives with the component.
+`LiveView` is loaded with `React.lazy`, so it arrives with the component
+rather than with every page. That mattered while it carried `livekit-client`,
+a 565KB chunk; the KVS viewer uses the browser's own WebRTC, and the chunk is
+about 27KB.
 
 Talk is push-to-talk in the UI too, not a toggle. A toggle left on is a
 microphone in someone's hallway that nobody remembers switching on — and
 since the floor is exclusive, it would also lock everyone else out.
-
-### The server's clock is load-bearing
-
-Every token carries `nbf` set to the moment it was minted, and the SDK
-hardcodes that — there is no option to backdate it. So a server clock running
-fast issues tokens that are not yet valid, and LiveKit's leeway is about a
-minute.
-
-Nothing here can fix a wrong clock, but `checkClockSkew()` stops it being
-silent: on startup it compares this machine against the `Date` header of a
-response from LiveKit itself — no NTP client, no extra dependency — and warns
-if they differ by 20 seconds or more. It runs after `listen` and is not
-awaited, because a media check must never delay the API from taking alerts.
-
-### A failure worth knowing about
-
-A wrong API secret is nearly invisible. Because minting is local signing,
-every endpoint returns 200 with perfectly-formed claims whatever the secret
-is; it only breaks where media actually connects. During development the
-configured secret turned out to be the dashboard's *masked display* — 32
-bullet characters — and everything looked healthy. The check that caught it
-was a real `listRooms()` call, which is worth keeping in mind as the way to
-tell "configured" from "correct".
-
-Without LiveKit configured the live endpoints return **503** and the rest of
-the app runs normally.
 
 ## Notifications
 
@@ -980,8 +892,8 @@ token and stays that way deliberately: it is the app's path and the one tests
 use, and it runs through the same `ingestEvent`, so the two transports cannot
 disagree about a rule.
 
-What is left is media (LiveKit tokens) and clips (pre-signed uploads).
-`viewer-requested` is already delivered to the device; nothing answers it yet.
+Media and clips followed: the KVS call ("Live video and talk") and clips on
+pre-signed uploads.
 
 ## Project structure
 

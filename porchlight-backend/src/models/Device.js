@@ -11,7 +11,8 @@ const firmwareSchema = new mongoose.Schema(
     // Can be moved to another wi-fi network from the app.
     wifi: { type: Boolean, default: false },
     // Runs its live calls through KVS (porchlight-call) when the server
-    // asks it to. One that does not is still on LiveKit.
+    // asks it to. One that does not - a release from before KVS - has no
+    // live view until it updates.
     kvsCall: { type: Boolean, default: false },
     reportedAt: { type: Date, default: null }
   },
