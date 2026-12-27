@@ -472,9 +472,12 @@ the first time the layout changed.
 
 Activity keeps seven days of what nobody saved (`RETENTION_MS` in
 `models/Event.js`). After that the row, its clip object and its `Clip` record
-are deleted by `services/events/retention.js`, which runs a couple of minutes
-after start and then hourly. `listEvents` stops returning a row the moment it
-is due, so nothing lingers on screen for the hour before the sweep.
+are deleted by the Python server's sweep
+(`porchlight-server/src/porchlight/events/_retention.py`), which runs a couple
+of minutes after start and then hourly, one copy each hour under a lease in
+Redis. Node's own sweep was turned off on 2026-12-27, when events moved to
+Python. `listEvents` stops returning a row the moment it is due, so nothing
+lingers on screen for the hour before the sweep.
 
 - **Counted from `receivedAt`, not `at`**, so a doorbell's alerts held through
   a long outage still get their full week.

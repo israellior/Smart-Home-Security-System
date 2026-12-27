@@ -38,9 +38,10 @@ export const ALERT_RANKS = ALERT_KINDS.map((kind) => RANK_BY_KIND[kind]);
 
 /**
  * How long Activity keeps something nobody saved: the row, its clip in the
- * bucket, and the Clip that points at it. services/events/retention.js does
- * the deleting; listEvents stops showing a row the moment it is due, so
- * nothing is visible in the hour before the sweep gets to it.
+ * bucket, and the Clip that points at it. The Python server's hourly sweep
+ * does the deleting (porchlight-server events/_retention.py); listEvents
+ * stops showing a row the moment it is due, so nothing is visible in the
+ * hour before the sweep gets to it.
  *
  * Counted from `receivedAt`, not `at`, so everyone gets the full week to
  * see a thing: an alert a doorbell held through a long outage arrives with
@@ -139,9 +140,10 @@ eventSchema.index({ device: 1, at: -1 });
 // the device list.
 eventSchema.index({ device: 1, receivedAt: 1 });
 
-// The retention sweep: "unsaved, and older than the week", across every
-// doorbell at once. Equality on savedAt (null matches unset) then a range on
-// receivedAt, so the sweep reads only the rows it is about to delete.
+// The retention sweep (the Python server's, on the same collection):
+// "unsaved, and older than the week", across every doorbell at once.
+// Equality on savedAt (null matches unset) then a range on receivedAt, so
+// the sweep reads only the rows it is about to delete.
 eventSchema.index({ savedAt: 1, receivedAt: 1 });
 
 // Virtuals have to be asked for explicitly, and `id` is one Mongoose adds

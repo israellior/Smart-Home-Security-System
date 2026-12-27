@@ -8,8 +8,8 @@ index would leave the videos in the bucket forever.
 
 Every copy of the api has the timer; one each hour does the work, under a
 lease in Redis. Two sweeps at once would be harmless (both delete the same
-rows), and Node runs its own until its events routes go, so the lease saves
-work rather than making anything safe.
+rows), so the lease saves work rather than making anything safe. Node ran
+its own until 2026-12-27; this is the only one now.
 """
 
 import logging
