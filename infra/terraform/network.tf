@@ -3,7 +3,7 @@
 # nothing behind.
 #
 # The server sits in the one public subnet. Moving it to a private one
-# would need a NAT gateway to reach LiveKit and the rest - about
+# would need a NAT gateway to reach the push services and the rest - about
 # $32/month, more than the server - to protect an instance that already
 # accepts nothing but 80 and 443. When this becomes ECS behind a load
 # balancer, that is the point to reconsider.

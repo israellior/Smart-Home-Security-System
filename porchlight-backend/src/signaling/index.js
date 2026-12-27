@@ -30,7 +30,7 @@ import { toDevice, isOnline } from '../devicelink/send.js';
 import { isClientId } from '../config/video.js';
 import {
   sessions,
-  usesKvs,
+  canCall,
   channelOf,
   callsBus,
   VIEWERS_CHANGED,
@@ -53,7 +53,7 @@ import {
  * watching, talking or recording out to anyone with a doorbell open, and a
  * KVS viewer's `watching` and `leave` in (services/media/calls.js). It does
  * not carry media, nor the call's own signaling: that goes between the
- * browser and AWS (or LiveKit), and this server is never in that path.
+ * browser and AWS, and this server is never in that path.
  *
  * Browsers only. The doorbells connect through AWS IoT Core: what they say
  * arrives through devicelink/inbox.js and is decided on by routeDeviceFrame
@@ -77,11 +77,6 @@ const HEARTBEAT_INTERVAL_MS = 30_000;
  * costs at most thirty extra seconds of pushing to a browser that has gone.
  */
 const MISSED_PINGS_BEFORE_TERMINATE = 2;
-
-// Identifies one viewer to the device, per the viewer-requested frame in
-// docs/server-brief.md. Process-local and never persisted - it names a
-// connection, not a person.
-let nextPeerId = 1;
 
 function send(socket, payload) {
   if (socket.readyState !== socket.OPEN) return false;
@@ -176,22 +171,6 @@ function handleLink({ deviceKey }, frame) {
   for (const browser of registry.browserSockets(deviceKey)) {
     send(browser, { type: 'link', rssi: value, ssid });
   }
-}
-
-/**
- * Tells the doorbell somebody wants to watch: stop recording and bring
- * up the call. Exported because the live-view endpoint is the natural
- * place to trigger it - a viewer who has asked for a token is a viewer
- * who is about to join, whether or not their browser socket is up.
- *
- * Sent even to a doorbell that is offline: IoT Core holds the cue in its
- * session for thirty seconds, so one that is back by then still gets it -
- * see devicelink/send.js. A doorbell mid-reconnect is typically back in a
- * second or two, and the viewer never learns anything went wrong.
- */
-export async function requestViewer(device, peer) {
-  const { sent } = await toDevice(device, { type: 'viewer-requested', peer });
-  return sent;
 }
 
 /**
@@ -371,9 +350,9 @@ export function attachSignaling(server) {
     }
   });
 
-  // Who is watching through KVS, once each - the names LiveKit's room used
-  // to hand every participant. And whether the doorbell's call is up, so a
-  // waiting screen can say which part it is waiting for.
+  // Who is watching, once each, with their names. And whether the
+  // doorbell's call is up, so a waiting screen can say which part it is
+  // waiting for.
   callsBus.on(VIEWERS_CHANGED, ({ deviceKey, viewers }) => {
     for (const socket of registry.browserSockets(deviceKey)) send(socket, { type: 'viewers', viewers });
   });
@@ -436,7 +415,7 @@ async function handleHello(socket, frame) {
   const { device, userId } = result;
   const deviceKey = String(device._id);
 
-  socket.ctx = { device, deviceKey, userId, peerId: nextPeerId++ };
+  socket.ctx = { device, deviceKey, userId };
   registry.add(deviceKey, socket);
 
   send(socket, {
@@ -444,7 +423,6 @@ async function handleHello(socket, frame) {
     role: ROLE_BROWSER,
     deviceId: device.deviceId || null,
     device: deviceKey,
-    peer: socket.ctx.peerId,
     // So the app renders the right state immediately instead of assuming
     // offline until the next transition. `device` is fresh - it was read
     // to authenticate this socket a moment ago.
@@ -465,7 +443,6 @@ async function handleHello(socket, frame) {
 async function routeFrame(socket, frame) {
   if (frame.type === 'watching') return handleWatching(socket, frame);
   if (frame.type === 'leave') return handleLeave(socket, frame);
-  if (frame.type === 'watch') return handleWatch(socket);
   if (frame.type === 'ping') return void send(socket, { type: 'pong' });
   // Nothing else: a browser has no business inventing doorbell presses.
 }
@@ -502,7 +479,7 @@ async function handleWatching(socket, frame) {
       Device.findById(deviceKey),
       Membership.exists({ device: deviceKey, user: userId })
     ]);
-    if (device && member && usesKvs(device)) {
+    if (device && member && canCall(device)) {
       const channelArn = await channelOf(device);
       const me = await User.findById(userId, { name: 1 }).lean();
       adopted = sessions.renew(deviceKey, clientId, userId, socket, {
@@ -603,37 +580,6 @@ async function handleEvent({ device }, frame) {
   // the alert again, it is stored as the duplicate it is, and acknowledged
   // again.
   await toDevice(device, { type: 'event-ack', eventId, kind, ok: true });
-}
-
-async function handleWatch(socket) {
-  const { deviceKey, peerId } = socket.ctx;
-
-  // Read fresh: the Device on this browser's socket is from when it
-  // connected, and the doorbell may have come and gone since.
-  const device = await Device.findById(deviceKey);
-  if (!device) return;
-
-  // LiveKit's cue. On a KVS doorbell it would start the LiveKit script for
-  // a viewer who is not on LiveKit; no current app sends `watch` at all.
-  if (usesKvs(device)) {
-    send(socket, { type: 'watch-error', error: 'Open the live view again' });
-    return;
-  }
-
-  // Sent either way - a doorbell that is back within thirty seconds still
-  // gets it, and the call starts without the button being pressed again.
-  await requestViewer(device, peerId);
-
-  if (!isOnline(device)) {
-    // The honest answer: not connected *right now*.
-    send(socket, { type: 'watch-error', error: 'That doorbell is not connected right now' });
-    return;
-  }
-
-  // The device stops any recording first, then hands the call to the
-  // media script. Deliberately not an offer: with LiveKit there is no SDP
-  // on this socket in either direction, and the cue stays a cue.
-  send(socket, { type: 'watch-requested', peer: peerId });
 }
 
 function handleClose(socket) {

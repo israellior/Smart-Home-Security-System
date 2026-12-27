@@ -321,7 +321,7 @@ const CLAIM_LIMIT_PER_CODE = { limit: 5, windowMs: 60 * 60 * 1000 };
  * an app feature; a stranger watching a door is not a feature.
  */
 export async function claimDevice(req, res) {
-  // Mirrors mediaConfigured / storageConfigured: a missing key is a
+  // Mirrors videoConfigured / storageConfigured: a missing key is a
   // deployment fact, answered as one. Failing closed matters here - the
   // alternative fallback would be an unkeyed hash, which is a weaker
   // secret silently substituted for a stronger one.

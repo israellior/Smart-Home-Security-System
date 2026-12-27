@@ -47,9 +47,9 @@ export function useDeviceSignal(token, deviceId) {
   // finished learning them. Carries no list: whoever shows faces fetches it
   // again. A fresh object each time, so the same revision twice still counts.
   const [facesChanged, setFacesChanged] = useState(null);
-  // Who has a KVS live view of this doorbell open, `[{ userId, name }]`,
-  // once each, and whether its call is up - both from the server, which is
-  // the only one that knows. A LiveKit doorbell's viewers come from its room.
+  // Who has a live view of this doorbell open, `[{ userId, name }]`, once
+  // each, and whether its call is up - both from the server, which is the
+  // only one that knows.
   const [viewers, setViewers] = useState([]);
   const [callLive, setCallLive] = useState(false);
   // The server has no live-view session by this client id any more and

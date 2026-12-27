@@ -14,10 +14,10 @@ import { wifiSignal } from '../lib/wifiSignal';
 import styles from './DeviceOverview.module.css';
 
 /**
- * Split out, because the LiveKit client is roughly three times the size
- * of the entire rest of this app. Bundled inline it would be downloaded
- * by everyone opening any page, to serve the one thing they may never
- * press. Loaded this way it arrives with the component that needs it.
+ * Split out, so the live view's code arrives with the component that needs
+ * it rather than with every page. It was most of the app's weight while it
+ * carried the LiveKit client; it is small now, and the split still costs
+ * nothing.
  */
 const LiveView = lazy(() =>
   import('../components/LiveView').then((m) => ({ default: m.LiveView }))

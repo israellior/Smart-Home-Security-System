@@ -18,7 +18,7 @@ import {
  *
  * The doorbell cannot make these. While a viewer is watching, its camera
  * belongs to the call, and a second H.264 encode alongside the one already
- * feeding LiveKit is more than the Pi has to give. The viewer's browser,
+ * feeding the call is more than the Pi has to give. The viewer's browser,
  * on the other hand, already holds the decoded picture, the doorbell's
  * sound and - while they talk - their own microphone, so it records and
  * uploads, and this server does what it does for the doorbell's clips:

@@ -5,7 +5,6 @@ import { createApp } from './src/app.js';
 import { connectDB, ensureIndexes } from './src/config/db.js';
 import { attachSignaling } from './src/signaling/index.js';
 import { startNews, stopNews } from './src/signaling/news.js';
-import { checkClockSkew } from './src/config/media.js';
 import { startUpdateSchedule } from './src/services/updates/index.js';
 import { startDeviceInbox, stopDeviceInbox } from './src/devicelink/inbox.js';
 
@@ -45,12 +44,6 @@ async function main() {
   // finishing instead of being cut off mid-write.
   process.once('SIGTERM', () => shutdown(server, wss, 'SIGTERM'));
   process.once('SIGINT', () => shutdown(server, wss, 'SIGINT'));
-
-  // After listening, and not awaited. Media tokens carry nbf = mint
-  // time, so a drifted clock breaks live view in a way that looks like
-  // anything but a clock - but finding that out must not delay the API
-  // from taking alerts.
-  checkClockSkew();
 
   // Activity's week (deleting what nobody saved) is the Python server's
   // hourly sweep since 2026-12-27, when events moved there
