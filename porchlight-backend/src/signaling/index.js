@@ -95,6 +95,14 @@ function send(socket, payload) {
   }
 }
 
+/**
+ * One frame to every browser with this doorbell open. For news from the
+ * Python server (signaling/news.js); everything here sends its own.
+ */
+export function tellBrowsers(deviceKey, payload) {
+  for (const socket of registry.browserSockets(deviceKey)) send(socket, payload);
+}
+
 function broadcastPresence(deviceKey, connected) {
   for (const socket of registry.browserSockets(deviceKey)) {
     send(socket, { type: 'presence', connected });

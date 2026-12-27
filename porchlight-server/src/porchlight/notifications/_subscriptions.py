@@ -7,6 +7,7 @@ routes delete them until Accounts moves.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import cast
 
 from bson import ObjectId
 from pymongo.asynchronous.database import AsyncDatabase
@@ -26,6 +27,19 @@ class Subscription:
     endpoint: str
     p256dh: str
     auth: str
+
+
+def _subscription(found: Document) -> Subscription:
+    # Read leniently: one malformed document (Node saved any text: quirk 9)
+    # must fail its own push, not everyone's.
+    stored = found.get("keys")
+    keys = cast(dict[str, object], stored) if isinstance(stored, dict) else {}
+    return Subscription(
+        id=found["_id"],
+        endpoint=str(found.get("endpoint", "")),
+        p256dh=str(keys.get("p256dh", "")),
+        auth=str(keys.get("auth", "")),
+    )
 
 
 class Subscriptions:
@@ -67,14 +81,14 @@ class Subscriptions:
 
     async def find(self, *, user: ObjectId, endpoint: str) -> Subscription | None:
         found = await self._subscriptions.find_one({"endpoint": endpoint, "user": user})
-        if found is None:
-            return None
-        return Subscription(
-            id=found["_id"],
-            endpoint=found["endpoint"],
-            p256dh=found["keys"]["p256dh"],
-            auth=found["keys"]["auth"],
-        )
+        return _subscription(found) if found else None
+
+    async def of_people(self, users: Sequence[ObjectId]) -> dict[ObjectId, list[Subscription]]:
+        """Each person's subscriptions, in one query for everyone."""
+        by_person: dict[ObjectId, list[Subscription]] = {}
+        async for found in self._subscriptions.find({"user": {"$in": list(users)}}):
+            by_person.setdefault(found["user"], []).append(_subscription(found))
+        return by_person
 
     async def record(self, *, delivered: Sequence[ObjectId], gone: Sequence[ObjectId]) -> None:
         """Forgets the subscriptions a push service called dead, and marks the ones that worked."""

@@ -99,13 +99,29 @@ variable "push_to_python_percent" {
   }
 }
 
+variable "events_to_python_percent" {
+  description = "The share of events and clips requests (0-100) the load balancer sends to the Python server; the rest go to Node."
+  type        = number
+  # Step 4, module 3: 0 while the Python server is tried through the test
+  # header. Either server may take any one request (the contract tests run
+  # them mixed), so a share can be tried first. 0 is the way back while
+  # Node still has the routes (server.tf, event_routes).
+  default = 0
+
+  validation {
+    condition     = var.events_to_python_percent >= 0 && var.events_to_python_percent <= 100 && floor(var.events_to_python_percent) == var.events_to_python_percent
+    error_message = "A whole number from 0 to 100."
+  }
+}
+
 variable "releases_to_python_percent" {
   description = "The share of /api/releases requests (0 or 100) the load balancer sends to the Python server; the rest go to Node."
   type        = number
-  # Step 4, module 2: 0 while the Python server is tried through the test
-  # header, then 100. 0 is the way back while Node still has the routes
-  # (server.tf, release_routes).
-  default = 0
+  # Step 4, module 2: 0 while the Python server was tried through the test
+  # header (2026-12-22: its 401s without the token, so the token is wired),
+  # then 100. 0 is the way back while Node still has the routes (server.tf,
+  # release_routes).
+  default = 100
 
   validation {
     condition     = contains([0, 100], var.releases_to_python_percent)

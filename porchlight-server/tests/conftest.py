@@ -11,16 +11,27 @@ push service or Cognito: every call out goes to FakeNetwork (helpers.py).
 import os
 import secrets
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from pymongo import MongoClient
 from pymongo.database import Database
 from pymongo.errors import PyMongoError
 
-from tests.helpers import FakeNetwork, KeyPair, SignedInAs, new_key_pair, running, settings
+from porchlight.events._routes import bucket as clip_bucket
+from tests.helpers import (
+    FakeNetwork,
+    HeardNews,
+    KeyPair,
+    MemoryBucket,
+    SignedInAs,
+    new_key_pair,
+    running,
+    settings,
+)
 
 MONGODB = os.environ.get("PORCHLIGHT_TEST_MONGODB_URI", "mongodb://127.0.0.1:27117")
 REQUIRE_MONGODB = os.environ.get("PORCHLIGHT_TEST_REQUIRE_MONGODB") == "1"
@@ -79,4 +90,33 @@ def api(
         mongodb_uri, vapid_public_key=vapid.public_b64, vapid_private_key=SecretStr(vapid.private_b64)
     )
     with running(app_settings, network, signed_in) as client:
+        yield client
+
+
+@pytest.fixture
+def news() -> HeardNews:
+    return HeardNews()
+
+
+@pytest.fixture
+def bucket() -> MemoryBucket:
+    return MemoryBucket()
+
+
+@pytest.fixture
+def events_api(
+    mongodb_uri: str,
+    network: FakeNetwork,
+    vapid: KeyPair,
+    signed_in: SignedInAs,
+    news: HeardNews,
+    bucket: MemoryBucket,
+) -> Iterator[TestClient]:
+    """The api as `api` has it, with live news heard in memory and the clips'
+    bucket in memory."""
+    app_settings = settings(
+        mongodb_uri, vapid_public_key=vapid.public_b64, vapid_private_key=SecretStr(vapid.private_b64)
+    )
+    with running(app_settings, network, signed_in, news=news) as client:
+        cast(FastAPI, client.app).dependency_overrides[clip_bucket] = lambda: bucket
         yield client

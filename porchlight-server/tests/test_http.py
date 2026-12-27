@@ -135,3 +135,35 @@ def test_a_failing_health_check_is_still_logged(caplog: pytest.LogCaptureFixture
     assert answer.status_code == 503
     [record] = _access_records(caplog)
     assert json.loads(JsonFormatter().format(record))["status"] == 503
+
+
+# Paths, as Express matches them
+
+
+@pytest.mark.parametrize(
+    ("path", "status"), [("/api/health", 200), ("/api/health/", 200), ("/api/health//", 404)]
+)
+def test_one_slash_at_the_end_is_the_same_path_and_two_is_none(
+    client: TestClient, path: str, status: int
+) -> None:
+    answer = client.get(path, follow_redirects=False)
+
+    assert answer.status_code == status
+
+
+def test_a_post_to_a_path_with_its_slash_reaches_the_route_without_a_redirect(client: TestClient) -> None:
+    answer = client.post("/api/test/echo/", content=b"abc", follow_redirects=False)
+
+    assert answer.status_code == 200
+    assert answer.json() == {"received": 3}
+
+
+def test_the_log_keeps_the_path_as_it_was_asked_for(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="porchlight.access")
+
+    client.get("/api/health/?x=1")
+
+    [record] = _access_records(caplog)
+    assert json.loads(JsonFormatter().format(record))["path"] == "/api/health/"

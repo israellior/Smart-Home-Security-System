@@ -12,13 +12,9 @@ the doorbell, whatever is in the bucket.
 import asyncio
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
-from urllib.parse import quote
-
-import boto3
-from botocore.config import Config
-from botocore.exceptions import ClientError
 
 from porchlight.shared.settings import Settings
+from porchlight.shared.storage import js_component, object_size, s3_client
 
 if TYPE_CHECKING:
     from types_boto3_s3 import S3Client
@@ -56,7 +52,7 @@ class Bundles(Protocol):
 def bundle_key(version: str) -> str:
     """The object's name: the version escaped as JavaScript's
     encodeURIComponent does, as Node names it."""
-    return f"releases/{quote(version, safe="!*'()")}.raucb"
+    return f"releases/{js_component(version)}.raucb"
 
 
 class S3Bundles:
@@ -85,44 +81,14 @@ class S3Bundles:
         return Grant(url=url)
 
     async def size(self, version: str) -> int | None:
-        try:
-            head = await asyncio.to_thread(
-                self._client.head_object, Bucket=self._bucket, Key=bundle_key(version)
-            )
-        except ClientError as error:
-            # Not there is an answer, not a failure. S3 says 404 only to a
-            # caller who may list the bucket, and 403 to anyone else, so a 403
-            # here is a missing permission, and an error.
-            if error.response.get("ResponseMetadata", {}).get("HTTPStatusCode") == 404:
-                return None
-            raise
-        return head["ContentLength"]
+        return await object_size(self._client, bucket=self._bucket, key=bundle_key(version))
 
 
 def s3_bundles(settings: Settings) -> S3Bundles | None:
     """The bundles in the configured bucket; None without one."""
     if not settings.storage_configured or settings.storage_bucket is None:
         return None
-    secret = settings.storage_secret_access_key
-    # Stubs are installed for S3 alone, so the other services' overloads are unknown.
-    client: S3Client = boto3.client(  # pyright: ignore[reportUnknownMemberType]
-        "s3",
-        region_name=settings.aws_region or "us-east-1",
-        endpoint_url=settings.storage_endpoint,
-        aws_access_key_id=settings.storage_access_key_id,
-        aws_secret_access_key=secret.get_secret_value() if secret else None,
-        config=Config(
-            signature_version="s3v4",
-            # The bucket's own regional address, as Node's SDK gives; a
-            # stand-in at an IP address needs the bucket in the path.
-            s3={"addressing_style": "path" if settings.storage_endpoint else "virtual"},
-            # As in Node: no checksum header is ever signed into a grant, so
-            # a client that doesn't send one (curl -T, urllib) isn't refused.
-            request_checksum_calculation="when_required",
-            response_checksum_validation="when_required",
-            connect_timeout=5,
-            read_timeout=10,
-            retries={"mode": "standard", "max_attempts": 3},
-        ),
-    )
+    client = s3_client(settings)
+    if client is None:
+        return None
     return S3Bundles(bucket=settings.storage_bucket, client=client)

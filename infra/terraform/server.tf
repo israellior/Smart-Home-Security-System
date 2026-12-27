@@ -190,9 +190,29 @@ resource "aws_iam_role_policy" "server_task_bundles" {
   })
 }
 
+# Events (step 4, module 3): the doorbells' clips, from the upload grant
+# to playback and the hourly clean-up. A clip is uploaded under pending/
+# and copied to clips/ when the doorbell confirms it (a copy reads one and
+# writes the other); links are signed for 15 minutes, as the catalogue's.
+# Not releases/, and not the faces' photos (faces/), which stay with Node.
+# A missing clip is a 404 through the bundles' ListBucket above.
+resource "aws_iam_role_policy" "server_task_clips" {
+  name = "event-clips"
+  role = aws_iam_role.server_task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid      = "Clips"
+      Effect   = "Allow"
+      Action   = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]
+      Resource = ["${aws_s3_bucket.storage.arn}/pending/*", "${aws_s3_bucket.storage.arn}/clips/*"]
+    }]
+  })
+}
+
 # ---------------------------------------------------------------------
 # Network: only the ALB reaches the copies; they reach out freely
-# (DocumentDB, Cognito, the push services, ECR, CloudWatch, SSM).
+# (DocumentDB, Redis, Cognito, the push services, ECR, CloudWatch, SSM).
 # ---------------------------------------------------------------------
 
 resource "aws_security_group" "server" {
@@ -363,6 +383,40 @@ resource "aws_lb_listener_rule" "release_routes" {
   }
 }
 
+# Events, the third module (step 4, module 3): the doorbell's events and
+# clip uploads, and the app's event list, saving and playback. The rest of
+# /api/devices/* (the doorbells themselves, recordings, the rollout) stays
+# with Node.
+resource "aws_lb_listener_rule" "event_routes" {
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 40
+
+  condition {
+    path_pattern {
+      values = ["/api/devices/*/events", "/api/devices/*/events/*", "/api/clips/*"]
+    }
+  }
+
+  action {
+    type = "forward"
+    forward {
+      target_group {
+        arn    = aws_lb_target_group.server.arn
+        weight = var.events_to_python_percent
+      }
+      target_group {
+        arn    = aws_lb_target_group.node.arn
+        weight = 100 - var.events_to_python_percent
+      }
+      # As AWS stores it when off, so the plan stays clean.
+      stickiness {
+        enabled  = false
+        duration = 1
+      }
+    }
+  }
+}
+
 # ---------------------------------------------------------------------
 # The service
 # ---------------------------------------------------------------------
@@ -415,9 +469,14 @@ resource "aws_ecs_task_definition" "server" {
       { name = "CLIENT_ORIGIN", value = local.app_origin },
       { name = "COGNITO_USER_POOL_ID", value = aws_cognito_user_pool.users.id },
       { name = "COGNITO_CLIENT_ID", value = aws_cognito_user_pool_client.app.id },
-      # Where the doorbells' software bundles go (releases/), and its region.
+      # Where the doorbells' software bundles (releases/) and clips
+      # (pending/, clips/) go, and its region.
       { name = "STORAGE_BUCKET", value = aws_s3_bucket.storage.bucket },
       { name = "AWS_REGION", value = var.region },
+      # Redis (redis.tf), signed in to as porchlight-server with the task
+      # role: no password in the address, or anywhere.
+      { name = "REDIS_URL", value = "rediss://${aws_elasticache_user.server.user_name}@${local.redis_url}" },
+      { name = "REDIS_IAM_CACHE", value = aws_elasticache_serverless_cache.main.name },
     ]
 
     # The Node API's own parameters, the same values: one database URI

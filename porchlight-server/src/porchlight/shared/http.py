@@ -5,6 +5,7 @@
   balancer adds none, so the server adds them itself.
 - CORS: the app's origin may call the API, as Node's cors() allows.
 - A limit on the size of a request's body, as Node's express.json() has.
+- Paths matched as Express matches them: one slash at the end is allowed.
 - A log line for every request, with an id (logs.py).
 
 The middleware is a Chain of Responsibility (GoF): each link either
@@ -50,8 +51,9 @@ def install(app: FastAPI, *, client_origin: str, max_body_bytes: int) -> None:
     app.add_exception_handler(RequestValidationError, _invalid_request)
 
     # The last middleware added runs first. So a request passes through the
-    # log, CORS, the security headers, the 500 catcher and the body limit,
-    # and then reaches the route.
+    # log, CORS, the security headers, the 500 catcher, the body limit and
+    # the path's last slash, and then reaches the route.
+    app.add_middleware(_ExpressPaths)
     app.add_middleware(_BodyLimit, max_bytes=max_body_bytes)
     app.add_middleware(_UnexpectedErrors)
     app.add_middleware(_SecurityHeaders)
@@ -82,6 +84,26 @@ async def _invalid_request(request: Request, exc: Exception) -> JSONResponse:
     where = ".".join(str(part) for part in first.get("loc", ()))
     message = str(first.get("msg", "Invalid request"))
     return JSONResponse({"error": f"{where}: {message}" if where else message}, status_code=400)
+
+
+class _ExpressPaths:
+    """Express's routing isn't strict: /api/push/key/ is /api/push/key, though
+    /api/push/key// is nothing. So one slash at the end comes off before the
+    routes are matched, and the route answers, where Starlette would answer
+    with a redirect (a doorbell that POSTs doesn't follow one). Last in the
+    chain, so the log keeps the path as it was asked for."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        path: str = scope.get("path", "")
+        if scope["type"] == "http" and len(path) > 1 and path.endswith("/") and not path.endswith("//"):
+            scope = {**scope, "path": path[:-1]}
+            raw_path = scope.get("raw_path")
+            if isinstance(raw_path, bytes) and raw_path.endswith(b"/"):
+                scope["raw_path"] = raw_path[:-1]
+        await self.app(scope, receive, send)
 
 
 class _SecurityHeaders:

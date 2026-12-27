@@ -1,0 +1,72 @@
+"""The bucket Node and this server share: the doorbells' clips (pending/ and
+clips/), their software bundles (releases/) and the faces' photos (faces/).
+
+The S3 client is made here, the way Node's config/storage.js makes its own,
+so every module signs and asks the same way. Each module keeps its own part
+of the bucket behind its own Adapter, with a client of its own.
+"""
+
+import asyncio
+from typing import TYPE_CHECKING
+from urllib.parse import quote
+
+import boto3
+from botocore.config import Config
+from botocore.exceptions import ClientError
+
+from porchlight.shared.settings import Settings
+
+if TYPE_CHECKING:
+    from types_boto3_s3 import S3Client
+
+
+def s3_client(settings: Settings) -> S3Client | None:
+    """A client for the configured bucket; None without one. Signs with the
+    task role on ECS (the SDK finds it), or with the key pair given for a
+    stand-in such as the bench's S3Mock."""
+    if not settings.storage_configured:
+        return None
+    secret = settings.storage_secret_access_key
+    # Stubs are installed for S3 alone, so the other services' overloads are unknown.
+    return boto3.client(  # pyright: ignore[reportUnknownMemberType]
+        "s3",
+        region_name=settings.aws_region or "us-east-1",
+        endpoint_url=settings.storage_endpoint,
+        aws_access_key_id=settings.storage_access_key_id,
+        aws_secret_access_key=secret.get_secret_value() if secret else None,
+        config=Config(
+            signature_version="s3v4",
+            # The bucket's own regional address, as Node's SDK gives; a
+            # stand-in at an IP address needs the bucket in the path.
+            s3={"addressing_style": "path" if settings.storage_endpoint else "virtual"},
+            # As in Node: no checksum header is ever signed into a grant, so a
+            # client that doesn't send one (the doorbell's urllib, curl -T)
+            # isn't refused on the signature.
+            request_checksum_calculation="when_required",
+            response_checksum_validation="when_required",
+            connect_timeout=5,
+            read_timeout=10,
+            retries={"mode": "standard", "max_attempts": 3},
+        ),
+    )
+
+
+def js_component(text: str) -> str:
+    """`text` escaped as JavaScript's encodeURIComponent escapes it, which is
+    how Node names objects after an id a client chose: one safe path segment,
+    and a UUID unchanged."""
+    return quote(text, safe="!*'()")
+
+
+async def object_size(client: S3Client, *, bucket: str, key: str) -> int | None:
+    """An object's size, or None if it isn't there."""
+    try:
+        head = await asyncio.to_thread(client.head_object, Bucket=bucket, Key=key)
+    except ClientError as error:
+        # Not there is an answer, not a failure. S3 says 404 only to a caller
+        # who may list the bucket, and 403 to anyone else, so a 403 here is a
+        # missing permission, and an error.
+        if error.response.get("ResponseMetadata", {}).get("HTTPStatusCode") == 404:
+            return None
+        raise
+    return head["ContentLength"]

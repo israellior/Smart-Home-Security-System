@@ -33,6 +33,36 @@ services:
     volumes:
       - ./elasticmq.conf:/opt/elasticmq.conf:ro
 
+  # Stands in for Redis (ElastiCache Serverless for Valkey): the noticeboard
+  # the servers pass live news through. Serverless is a cluster, so this is a
+  # one-node cluster holding every slot, and both servers use a cluster
+  # client here as they do in AWS. It announces 127.0.0.1, so the servers on
+  # the laptop are sent back to the port they came in on.
+  #
+  # Each server signs in as its own user, with the access AWS gives it
+  # (infra/terraform/redis.tf), so a command that access refuses fails here
+  # first. In AWS the password is a pass signed with the server's role; here
+  # nopass takes any, so the passes are checked by the servers' tests. The
+  # default user stays open, for the unit tests.
+  redis:
+    image: valkey/valkey:9.2.2-alpine
+    ports:
+      - "127.0.0.1:26379:26379"
+    tmpfs:
+      - /data
+    command:
+      - sh
+      - -c
+      - >-
+        valkey-server --port 26379 --cluster-enabled yes --cluster-announce-ip 127.0.0.1
+        --save "" --appendonly no &
+        until valkey-cli -p 26379 ping >/dev/null 2>&1; do sleep 0.2; done;
+        valkey-cli -p 26379 cluster addslotsrange 0 16383;
+        for user in porchlight-server porchlight-api; do
+        valkey-cli -p 26379 acl setuser $$user on nopass '~porchlight:*' '&porchlight:*' +@all -@dangerous;
+        done;
+        wait
+
   # Stands in for the load balancer while the backend is rewritten: on
   # 4500, each path goes to the server that owns it (Caddyfile). Node is
   # still on 4400 directly, for a run against Node alone.

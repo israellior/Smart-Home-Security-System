@@ -9,21 +9,15 @@ published release each night, and Update now offers it at once.
 """
 
 import enum
-import logging
 from dataclasses import dataclass
 from datetime import datetime
 
 from pymongo import ReturnDocument
 from pymongo.asynchronous.database import AsyncDatabase
-from pymongo.errors import DuplicateKeyError, OperationFailure
+from pymongo.errors import DuplicateKeyError
 
-from porchlight.shared.database import now
+from porchlight.shared.database import ensure_index, now
 from porchlight.shared.resources import Document
-
-log = logging.getLogger(__name__)
-
-INDEX_CONFLICTS = (85, 86)
-"""IndexOptionsConflict and IndexKeySpecsConflict."""
 
 
 @dataclass(frozen=True)
@@ -61,21 +55,10 @@ class Releases:
         making them again changes nothing, and they stay once Node is gone.
         The unique version is what keeps a published release from being
         registered over. One that exists with other options is left as it is."""
-        await self._index([("version", 1)], "version_1", unique=True)
-        await self._index([("status", 1), ("publishedAt", -1)], "status_1_publishedAt_-1")
-
-    async def _index(self, keys: list[tuple[str, int]], name: str, *, unique: bool = False) -> None:
-        # `unique` only where Node has it: unique=False would be an option
-        # Node's index doesn't have.
-        try:
-            if unique:
-                await self._releases.create_index(keys, name=name, unique=True, background=True)
-            else:
-                await self._releases.create_index(keys, name=name, background=True)
-        except OperationFailure as error:
-            if error.code not in INDEX_CONFLICTS:
-                raise
-            log.warning("releases: index %s exists with other options; left as it is", name)
+        await ensure_index(self._releases, [("version", 1)], name="version_1", unique=True)
+        await ensure_index(
+            self._releases, [("status", 1), ("publishedAt", -1)], name="status_1_publishedAt_-1"
+        )
 
     async def latest(self) -> Release | None:
         """The newest published release: what every doorbell is brought to."""

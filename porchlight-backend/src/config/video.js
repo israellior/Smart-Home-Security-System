@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import {
   KinesisVideoClient,
   CreateSignalingChannelCommand,
@@ -17,6 +17,7 @@ import {
   JoinStorageSessionAsViewerCommand
 } from '@aws-sdk/client-kinesis-video-webrtc-storage';
 import { SignatureV4 } from '@smithy/signature-v4';
+import { Sha256 } from './sha256.js';
 
 /**
  * Live video through Amazon Kinesis Video Streams WebRTC, in its
@@ -277,24 +278,6 @@ export async function joinAsViewer(channelArn, clientId) {
   await clientFor(storageClients, eps.webrtc, KinesisVideoWebRTCStorageClient).send(
     new JoinStorageSessionAsViewerCommand({ channelArn, clientId })
   );
-}
-
-// SHA-256 for the signer, from Node's own crypto rather than one more
-// package: the interface is four methods.
-class Sha256 {
-  constructor(secret) {
-    this.secret = secret;
-    this.reset();
-  }
-  update(data) {
-    this.hash.update(data);
-  }
-  digest() {
-    return Promise.resolve(new Uint8Array(this.hash.digest()));
-  }
-  reset() {
-    this.hash = this.secret ? createHmac('sha256', this.secret) : createHash('sha256');
-  }
 }
 
 async function presign(wssEndpoint, channelArn, clientId) {
