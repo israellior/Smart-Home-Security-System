@@ -49,8 +49,9 @@ variable "monthly_budget_usd" {
   # counting before credits: ~$53 a month once the EC2 free trial ends
   # (2026-12-31). Raised as each step of the backend rewrite is priced:
   # 100 with the load balancer (step 4, phase B; ~$27 a month), which
-  # covers the Python service of phase C (~$11) too: ~$91 in all.
-  default = 100
+  # covers the Python service of phase C (~$11) too: ~$91 in all. 120
+  # with the Python worker (step 4, module 8; ~$11 a month for one copy).
+  default = 120
 }
 
 variable "api_via_load_balancer" {
@@ -177,6 +178,49 @@ variable "accounts_to_python_percent" {
   validation {
     condition     = var.accounts_to_python_percent >= 0 && var.accounts_to_python_percent <= 100 && floor(var.accounts_to_python_percent) == var.accounts_to_python_percent
     error_message = "A whole number from 0 to 100."
+  }
+}
+
+variable "hardware_to_python_percent" {
+  description = "The share of the doorbell's own calls (/self, /iot-certificate; 0-100) the load balancer sends to the Python server; the rest go to Node."
+  type        = number
+  # Step 4, module 8: 0 while the Python server is tried through the test
+  # header, then 100. Either server may take any one request (the contract
+  # tests run them mixed). 0 is the way back while Node still has the
+  # routes (server.tf, hardware_routes).
+  default = 0
+
+  validation {
+    condition     = var.hardware_to_python_percent >= 0 && var.hardware_to_python_percent <= 100 && floor(var.hardware_to_python_percent) == var.hardware_to_python_percent
+    error_message = "A whole number from 0 to 100."
+  }
+}
+
+variable "worker_copies" {
+  description = "How many copies of the Python worker run (0-2): it reads the doorbells' messages and runs the update round."
+  type        = number
+  # Step 4, module 8: 0 until it is released, then 1 beside Node's reader
+  # (each message is handled once, by either), then 1 alone once Node's
+  # inbox_reader says python. 0 is the way back while Node can still read.
+  default = 0
+
+  validation {
+    condition     = contains([0, 1, 2], var.worker_copies)
+    error_message = "0, 1 or 2: one copy is far more than today's messages need."
+  }
+}
+
+variable "inbox_reader" {
+  description = "Who reads the doorbells' messages and runs the update round on the Node side: node (Node does, beside any worker) or python (Node leaves both to the Python worker). Node reads it when it starts."
+  type        = string
+  # Step 4, module 8: node until the worker has run beside Node's reader,
+  # then python and a Node restart (config.tf, inbox_reader). node and a
+  # restart is the way back.
+  default = "node"
+
+  validation {
+    condition     = contains(["node", "python"], var.inbox_reader)
+    error_message = "node or python."
   }
 }
 

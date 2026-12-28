@@ -126,6 +126,7 @@ Manager):
 ```bash
 uv run --no-project --with pymongo python infra/scripts/docdb_iam_user.py porchlight-api-instance
 uv run --no-project --with pymongo python infra/scripts/docdb_iam_user.py porchlight-server-task
+uv run --no-project --with pymongo python infra/scripts/docdb_iam_user.py porchlight-worker-task
 ```
 
 The connection string is `terraform output docdb_uri`, and it holds no

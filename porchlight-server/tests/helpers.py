@@ -140,7 +140,7 @@ class HeardOrders:
     async def give(self, order: Order) -> None:
         self.given.append(order)
 
-    def messages(self) -> list[dict[str, str]]:
+    def messages(self) -> list[dict[str, object]]:
         """As they would go on the channel."""
         return [order_message(order) for order in self.given]
 

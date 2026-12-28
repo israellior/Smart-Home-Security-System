@@ -44,7 +44,7 @@
 	# The faces a doorbell knows (Doorbells, module 4): the Python server.
 	# The people and their photos. The doorbell's side of it (the list sent
 	# after its hello, its verdict on each photo) comes through the inbox,
-	# which Node reads.
+	# which the Python worker reads (module 8).
 	@faces path_regexp ^/api/devices/[^/]+/faces(/.*)?$
 	handle @faces {
 		reverse_proxy host.docker.internal:8000
@@ -53,7 +53,7 @@
 	# Asking the doorbell to do something (module 5): the Python server.
 	# Update now, and scanning for and joining a network. What the doorbell
 	# answers (its progress, the networks it sees, how the move goes) comes
-	# through the inbox, which Node reads.
+	# through the inbox, which the Python worker reads (module 8).
 	@commands path_regexp ^/api/devices/[^/]+/(update|wifi)(/.*)?$
 	handle @commands {
 		reverse_proxy host.docker.internal:8000
@@ -63,8 +63,7 @@
 	# list, adding, claiming, joining, a doorbell's details and settings, a
 	# person's notification settings and seen mark, the share code and the
 	# members list. A doorbell's own path takes GET and PATCH here; DELETE
-	# is module 7's, below. The doorbell's /self and /iot-certificate and the
-	# live view stay with Node.
+	# is module 7's, below. The live view stays with Node.
 	@doorbells path_regexp ^/api/devices(/?|/(claim|join)/?|/[^/]+/(preferences|seen|share-code|members)/?)$
 	handle @doorbells {
 		reverse_proxy host.docker.internal:8000
@@ -74,6 +73,14 @@
 		method GET PATCH
 	}
 	handle @doorbell {
+		reverse_proxy host.docker.internal:8000
+	}
+
+	# The doorbell's own calls (module 8): its /self and its IoT Core
+	# certificate, by its name on the hardware. What it says through the
+	# inbox is read by the Python worker (node.env's INBOX_READER).
+	@hardware path_regexp ^/api/devices/[^/]+/(self|iot-certificate)/?$
+	handle @hardware {
 		reverse_proxy host.docker.internal:8000
 	}
 

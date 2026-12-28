@@ -1,7 +1,8 @@
 """How an event enters the system: Node's services/events/ingestEvent.js,
-rule for rule. Node's inbox reader runs its own copy of these rules for the
-alerts doorbells send through IoT Core, on the same rows, until it moves; the
-contract tests hold the two to the same answers.
+rule for rule, for an alert raised in the app, a clip's confirm, and (since
+module 8) an alert sent through IoT Core (_from_doorbell.py). Node's inbox
+reader runs its own copy of these rules, on the same rows, until module 8's
+switch; the contract tests hold the two to the same answers.
 
 The four rules (docs/server-brief.md in the device repo):
 

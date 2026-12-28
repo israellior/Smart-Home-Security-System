@@ -7,8 +7,9 @@ answers word for word (controllers/wifiController.js, services/wifi.js):
 Only the owner may: a move changes the doorbell for everyone on it. Both
 ask the doorbell through its link and answer at once (202). What it then
 reports, the networks it sees and how the move goes, comes back through the
-doorbells' inbox, which Node reads and passes to everyone with the doorbell
-open, matched on the id answered here.
+doorbells' inbox (module 8: `networks` and `move_status` below, Node's
+services/wifi.js), and goes to everyone with the doorbell open as live
+news, matched on the id answered here.
 
 Nothing is stored. A Wi-Fi password passes through on its way to the
 doorbell and is never written anywhere or logged: the access log has the
@@ -22,13 +23,14 @@ anything; it raises its setup network after a restart, and the app says how.
 
 import logging
 import uuid
+from collections.abc import Mapping
 from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 
 from porchlight.doorbells._access import NOT_FOUND, OwnerOf
-from porchlight.doorbells._doorbells import Doorbells, Software
-from porchlight.shared.database import js_length, js_trim
+from porchlight.doorbells._doorbells import Doorbell, Doorbells, Software
+from porchlight.shared.database import js_finite, js_length, js_round, js_slice, js_string, js_trim
 from porchlight.shared.doorbell_link import Delivery
 from porchlight.shared.resources import Resources, resources
 
@@ -45,6 +47,17 @@ MAX_SSID_BYTES = 32
 
 PASSWORD_LENGTHS = range(8, 64)
 """WPA2's: 8 to 63 characters. Empty is an open network."""
+
+MAX_NETWORKS = 30
+"""The most networks passed on from one scan."""
+
+MAX_NETWORK_NAME = 32
+"""In a scan, as Node checks it: in characters (UTF-16 units), not bytes."""
+
+MAX_CURRENT = 64
+MAX_TEXT = 300
+
+MOVE_STATES = ("joining", "connected", "failed")
 
 router = APIRouter()
 
@@ -121,3 +134,65 @@ def _network(body: object) -> tuple[str, str]:
     if not isinstance(psk, str) or (psk and js_length(psk) not in PASSWORD_LENGTHS):
         raise HTTPException(status_code=400, detail=BAD_PASSWORD)
     return ssid, psk
+
+
+async def networks(r: Resources, doorbell: Doorbell, frame: Mapping[str, Any]) -> None:
+    """What the doorbell sees, after a scan (Node's relayNetworks): to everyone
+    with it open, each network checked and tidied. Nothing is stored."""
+    given = frame.get("networks")
+    seen: list[dict[str, object]] = []
+    for network in cast(list[object], given) if isinstance(given, list) else []:
+        if len(seen) == MAX_NETWORKS:
+            break
+        fields = cast(dict[str, Any], network) if isinstance(network, dict) else {}
+        ssid = fields.get("ssid")
+        if not isinstance(ssid, str) or not ssid or js_length(ssid) > MAX_NETWORK_NAME:
+            continue
+        signal = fields.get("signal")
+        seen.append(
+            {
+                "ssid": ssid,
+                "signal": max(0, min(100, js_round(signal))) if js_finite(signal) else 0,
+                "secure": fields.get("secure") is not False,
+            }
+        )
+    current = frame.get("current")
+    await r.news.tell(
+        doorbell.id,
+        {
+            "type": "wifi-networks",
+            "networks": seen,
+            "current": js_slice(current, MAX_CURRENT) if isinstance(current, str) else None,
+        },
+    )
+
+
+async def move_status(r: Resources, doorbell: Doorbell, frame: Mapping[str, Any]) -> None:
+    """How a move is going (Node's relayStatus), matched by the app on the id
+    the move was answered with. Logged once it has gone one way or the other."""
+    state = frame.get("state")
+    move = frame.get("id")
+    if not isinstance(state, str) or state not in MOVE_STATES or not isinstance(move, str):
+        return
+
+    def text(value: object) -> str | None:
+        return js_slice(value, MAX_TEXT) if isinstance(value, str) else None
+
+    status: dict[str, object] = {
+        "type": "wifi-status",
+        "id": move,
+        "state": state,
+        "ssid": text(frame.get("ssid")),
+        "previous": text(frame.get("previous")),
+        "error": text(frame.get("error")),
+    }
+    if state != "joining":
+        error = status["error"]
+        log.info(
+            'Wi-Fi: %s %s "%s"%s',
+            doorbell.device_id,
+            state,
+            js_string(status["ssid"]),
+            f" - {error}" if error else "",
+        )
+    await r.news.tell(doorbell.id, status)

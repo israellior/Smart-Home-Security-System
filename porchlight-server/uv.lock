@@ -448,7 +448,7 @@ dev = [
     { name = "pyright" },
     { name = "pytest" },
     { name = "ruff" },
-    { name = "types-boto3", extra = ["cognito-idp", "iot", "iot-data", "kinesisvideo", "s3"] },
+    { name = "types-boto3", extra = ["cognito-idp", "iot", "iot-data", "kinesisvideo", "s3", "sqs"] },
 ]
 
 [package.metadata]
@@ -473,7 +473,7 @@ dev = [
     { name = "pyright", specifier = ">=1.1.414" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.8" },
-    { name = "types-boto3", extras = ["cognito-idp", "iot", "iot-data", "kinesisvideo", "s3"], specifier = ">=1.44.23" },
+    { name = "types-boto3", extras = ["cognito-idp", "iot", "iot-data", "kinesisvideo", "s3", "sqs"], specifier = ">=1.44.23" },
 ]
 
 [[package]]
@@ -787,6 +787,9 @@ kinesisvideo = [
 s3 = [
     { name = "types-boto3-s3" },
 ]
+sqs = [
+    { name = "types-boto3-sqs" },
+]
 
 [[package]]
 name = "types-boto3-cognito-idp"
@@ -831,6 +834,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/f0/1e/8450978ea83f4bfc49fc5e0f9d15945956ad50f973e19cc8a64edc26f591/types_boto3_s3-1.44.6.tar.gz", hash = "sha256:f47f262e0de6559ea65f7bc160cb8963b9b7378f9be5f8ae2c107e99b851f5bf", size = 79678, upload-time = "2026-11-19T01:14:36.334Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/28/cf/cd42cd2adacd9fd1eef83bbcfb111205ae068157cb8da02e8474bbef7d34/types_boto3_s3-1.44.6-py3-none-any.whl", hash = "sha256:f2025cd9191b43c17d6c7926eb28bfc50c301772c5588d306b63d906515b76c3", size = 87050, upload-time = "2026-11-19T01:14:33.86Z" },
+]
+
+[[package]]
+name = "types-boto3-sqs"
+version = "1.44.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/4b/7f/28d0dc2ecbf21f1c3faac501364729770f48777429244ff8f7352b972831/types_boto3_sqs-1.44.0.tar.gz", hash = "sha256:a352a79796c3e07bb2a41790a5758b9edf887caef400332e191d3708806e2f16", size = 23435, upload-time = "2026-11-10T22:50:24Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/69/8e/6d7d2ddfa04c6c8f4c63fbd610569a741d6f8baace1cc73753641ca5d720/types_boto3_sqs-1.44.0-py3-none-any.whl", hash = "sha256:7de7c82037f67bbe98977d1e1ed7799238ea390af427b5fdba865f9514b6507d", size = 33561, upload-time = "2026-11-10T22:50:21.872Z" },
 ]
 
 [[package]]

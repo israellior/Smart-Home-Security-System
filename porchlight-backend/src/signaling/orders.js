@@ -15,10 +15,23 @@
  * - `forget-doorbell` { doorbell }: the doorbell deleted; its live calls and
  *   its signal strength go (forgetDoorbell), as purgeDevice leaves them.
  *
+ * And since module 8, when the Python server's worker reads the doorbells'
+ * inbox, what the inbox hears that only this process can act on:
+ *
+ * - `doorbell-presence` { doorbell, connected }: IoT Core's connect or
+ *   disconnect, once the database says it changed (deviceConnected and
+ *   deviceDisconnected: the screens told, the last signal reading dropped,
+ *   the talk button let go).
+ * - `link` { doorbell, rssi, ssid }: its Wi-Fi signal (handleLink, which
+ *   keeps the reading for screens that open later).
+ * - `call-status` { doorbell, state, session }: its live call (the viewer
+ *   sessions here).
+ *
+ * The handlers check the values again, as they check a doorbell's own.
  * Best-effort, like the news: an order lost while this process restarts
  * leaves a socket open that the next hello or request refuses anyway, since
  * the membership or the session is gone from the database by then.
- * See docs/backend-rewrite-plan.md, "Module 7".
+ * See docs/backend-rewrite-plan.md, "Module 7" and "Module 8".
  */
 
 export const ORDERS_CHANNEL = 'porchlight:orders';
@@ -30,10 +43,19 @@ const ID = /^[0-9a-f]{24}$/;
 // The longest reason a WebSocket close frame can carry.
 const MAX_REASON_BYTES = 123;
 
+const id = (value) => typeof value === 'string' && ID.test(value);
+const orNull = (check) => (value) => value === null || check(value);
+const text = (value) => typeof value === 'string';
+
+// Each order's fields, and what each must be. Python sends every one, with
+// null where there is nothing.
 const FIELDS = {
-  'end-member': ['doorbell', 'user'],
-  'end-user': ['user'],
-  'forget-doorbell': ['doorbell']
+  'end-member': { doorbell: id, user: id },
+  'end-user': { user: id },
+  'forget-doorbell': { doorbell: id },
+  'doorbell-presence': { doorbell: id, connected: (value) => typeof value === 'boolean' },
+  link: { doorbell: id, rssi: orNull(Number.isFinite), ssid: orNull(text) },
+  'call-status': { doorbell: id, state: text, session: orNull(text) }
 };
 
 /**
@@ -50,8 +72,8 @@ export function readOrder(message) {
   if (!order || typeof order !== 'object' || Array.isArray(order)) return { dropped: 'not an object' };
   const fields = Object.hasOwn(FIELDS, order.order) ? FIELDS[order.order] : null;
   if (!fields) return { dropped: 'an order this server does not know' };
-  for (const field of fields) {
-    if (typeof order[field] !== 'string' || !ID.test(order[field])) {
+  for (const [field, valid] of Object.entries(fields)) {
+    if (!Object.hasOwn(order, field) || !valid(order[field])) {
       return { dropped: `${order.order} without a ${field}` };
     }
   }
@@ -62,7 +84,7 @@ export function readOrder(message) {
     return { dropped: `${order.order} with a reason that is not one` };
   }
   const known = { order: order.order };
-  for (const field of fields) known[field] = order[field];
+  for (const field of Object.keys(fields)) known[field] = order[field];
   if (order.order === 'end-user' && order.reason !== undefined) known.reason = order.reason;
   return { order: known };
 }

@@ -5,12 +5,13 @@ When the data moves to PostgreSQL, this is what changes.
 
 Written and read exactly as Node's models have them (models/Device.js,
 models/Membership.js), field for field and in Mongoose's order, since Node
-still reads them all and writes them too (its doorbells' messages, deleting).
+still reads them all, and writes them until module 8's switch (its inbox
+reader, while it still reads).
 """
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, cast
 
 from bson import ObjectId
@@ -136,6 +137,8 @@ class Software:
     """A release that rolled back on it, not offered again on its own."""
     auto_update: bool
     """Updates at 3 a.m. unless the owner turned them off."""
+    doorbell_id: ObjectId | None = None
+    """Which doorbell, when it was read from a query of many (the update round)."""
 
     @property
     def version(self) -> str | None:
@@ -192,6 +195,7 @@ def software_of(document: Document) -> Software:
         update=cast(Document, update) if isinstance(update, dict) else None,
         failed_version=failed if isinstance(failed, str) else None,
         auto_update=document.get("autoUpdate") is not False,
+        doorbell_id=document.get("_id"),
     )
 
 
@@ -334,6 +338,100 @@ class Doorbells:
     async def contacted(self, doorbell_id: ObjectId, at: datetime) -> None:
         """Notes when the doorbell last called. Node's save() sets updatedAt too."""
         await self._devices.update_one({"_id": doorbell_id}, {"$set": {"lastContactAt": at, "updatedAt": at}})
+
+    async def with_device_id(self, device_id: str) -> Doorbell | None:
+        """The doorbell with this name on the hardware (the inbox's one lookup per message)."""
+        found = await self._devices.find_one({"deviceId": device_id}, _FIELDS)
+        return _doorbell(found) if found else None
+
+    async def presence_if_newer(
+        self, doorbell_id: ObjectId, *, connected: bool, version: int, at: datetime, near: timedelta
+    ) -> bool | None:
+        """Stores a connect or disconnect from IoT Core if it is newer than
+        what is stored (the rule is _presence.py's), in one write, so it holds
+        with any number of readers at once. Whether the doorbell was connected
+        before; None when the event wasn't newer."""
+        close = {"$gte": at - near, "$lte": at + near}
+        newer: list[Document] = [
+            {"presence.via": {"$ne": "iot"}},
+            {"presence.at": {"$lt": at - near}},
+            {"presence.at": close, "presence.version": {"$lt": version}},
+        ]
+        if not connected:
+            newer.append({"presence.at": close, "presence.version": version, "connected": True})
+        fields: Document = {"connected": connected, "presence": {"via": "iot", "version": version, "at": at}}
+        if connected:
+            fields["lastContactAt"] = at
+        before = await self._devices.find_one_and_update(
+            {"_id": doorbell_id, "$or": newer},
+            {"$set": {**fields, "updatedAt": now()}},
+            projection={"connected": 1},
+            return_document=ReturnDocument.BEFORE,
+        )
+        if before is None:
+            return None
+        return before.get("connected", False) is True
+
+    async def faces_reported(self, doorbell_id: ObjectId, reported: Document | None) -> FacesState | None:
+        """Stores what the doorbell's hello said about faces (or None: it can't
+        recognise anyone). The doorbell as it is after."""
+        found = await self._devices.find_one_and_update(
+            {"_id": doorbell_id},
+            {"$set": {"faces": reported, "updatedAt": now()}},
+            projection=_FACES_FIELDS,
+            return_document=ReturnDocument.AFTER,
+        )
+        return _faces_state(found) if found else None
+
+    async def faces_applied(self, doorbell_id: ObjectId, revision: int) -> None:
+        """The list the doorbell says it applied. Only on a doorbell whose
+        hello said it does faces: Node's write on one without would fail,
+        and fail again every time the message came back."""
+        await self._devices.update_one(
+            {"_id": doorbell_id, "faces": {"$type": "object"}},
+            {"$set": {"faces.revision": revision, "updatedAt": now()}},
+        )
+
+    async def claim_certificate(self, doorbell_id: ObjectId, *, at: datetime, every: timedelta) -> bool:
+        """Takes the right to issue the doorbell a certificate, if none was
+        issued in the last `every`: the check and the write are one, so two
+        requests at once can't both get one."""
+        claimed = await self._devices.find_one_and_update(
+            {
+                "_id": doorbell_id,
+                "$or": [{"iotCertificateIssuedAt": None}, {"iotCertificateIssuedAt": {"$lte": at - every}}],
+            },
+            {"$set": {"iotCertificateIssuedAt": at, "updatedAt": now()}},
+            projection={"_id": 1},
+        )
+        return claimed is not None
+
+    async def give_back_certificate(
+        self, doorbell_id: ObjectId, *, at: datetime, previous: datetime | None
+    ) -> None:
+        """Undoes the claim made `at`, if it is still the last one: the server's
+        failure is no reason for the doorbell to wait out the ten minutes."""
+        await self._devices.update_one(
+            {"_id": doorbell_id, "iotCertificateIssuedAt": at},
+            {"$set": {"iotCertificateIssuedAt": previous, "updatedAt": now()}},
+        )
+
+    async def certificate_issued(self, doorbell_id: ObjectId, certificate_id: str) -> None:
+        await self._devices.update_one(
+            {"_id": doorbell_id}, {"$set": {"iotCertificateId": certificate_id, "updatedAt": now()}}
+        )
+
+    async def video_made(self, doorbell_id: ObjectId, video: Mapping[str, str]) -> None:
+        """Its KVS channel and stream ({channelArn, streamArn}), as Node keeps them."""
+        await self._devices.update_one(
+            {"_id": doorbell_id},
+            {
+                "$set": {
+                    "video": {"channelArn": video["channelArn"], "streamArn": video["streamArn"]},
+                    "updatedAt": now(),
+                }
+            },
+        )
 
 
 class Memberships:

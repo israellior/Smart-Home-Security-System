@@ -2,8 +2,8 @@
 one per recording made from the live view.
 
 Kept exactly as Node's model has them (models/Event.js), because Node's
-inbox reader writes them too until it moves, and Node's recordings and
-unread counts read them. The doorbell owns an event's identity: the pair
+inbox reader writes them too until module 8's switch, and Node's
+recordings read them. The doorbell owns an event's identity: the pair
 (device, eventId), never the _id, says "the same doorbell press".
 
 The kind is stored as a rank (kindRank), because the only change it ever

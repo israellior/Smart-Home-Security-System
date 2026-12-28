@@ -15,8 +15,10 @@ run them:
   app's main screen (`/api/devices`, claim, join, a doorbell's details and
   settings, `/preferences`, `/seen`, `/share-code`, `/members`), deleting a
   doorbell, removing someone and the account (`/api/auth/me`,
-  `/api/auth/sign-out-everywhere`) go to Python, and everything else to
-  Node, the sockets included.
+  `/api/auth/sign-out-everywhere`), and the doorbell's own calls
+  (`/api/devices/{id}/self`, `/api/devices/{id}/iot-certificate`) go to
+  Python, and everything else to Node, the sockets included. What the
+  doorbells say through IoT Core is read by the Python server's worker.
 
 A module moves only when the whole suite passes against the pair.
 
@@ -86,7 +88,8 @@ Everything runs on your machine, with no AWS account and no secrets:
   against a real bucket.
 - **ElasticMQ** (`softwaremill/elasticmq-native:1.7.1`) on `127.0.0.1:9324`,
   a stand-in for the doorbells' inbox, the SQS queue IoT Core's rules fill
-  (`bench/elasticmq.conf`). The tests put doorbell messages in it.
+  (`bench/elasticmq.conf`). The tests put doorbell messages in it, and the
+  Python worker reads them (or Node, started with `INBOX_READER=node`).
 - **Redis** (`valkey/valkey:9.2.2-alpine`) on `127.0.0.1:26379`, a one-node
   cluster, as ElastiCache Serverless is a cluster behind one address. Python
   publishes live news there and Node passes it on to the browsers' sockets,
@@ -107,7 +110,10 @@ Everything runs on your machine, with no AWS account and no secrets:
   stand-ins, and IoT Core's control plane (issuing certificates) at an
   address nothing answers at, so nothing reaches AWS. KVS and push are off
   because their settings are missing. It has a test-only release
-  token, so the tests can publish releases to it.
+  token, so the tests can publish releases to it. `INBOX_READER=python`
+  leaves the inbox and the update round to the Python worker, as in
+  production after module 8's switch; to test Node alone, start it with
+  `INBOX_READER=node` (step 2), which the file doesn't override.
 - **the Python server** on `localhost:8000`, configured by
   `bench/python.env` plus `bench/cognito.env`. It shares the bench's Mongo
   with Node, as the two servers share DocumentDB in production, and Redis
@@ -120,6 +126,9 @@ Everything runs on your machine, with no AWS account and no secrets:
   with the `cognito.env` profile through the AWS CLI
   (`COGNITO_ADMIN_VIA_CLI`), as the tests' own admin calls are: the tests
   check that a deleted person is gone there.
+- **the Python worker**, the same settings and the command `worker`: it
+  reads the inbox and runs the update round. A doorbell's certificate call
+  reaches IoT Core's control plane at the dead address, as Node's does.
 - **the router** (`caddy:2.11.9-alpine`) on `127.0.0.1:4500`, which stands
   in for the load balancer. It sends the routes of the modules that have
   moved to Python and everything else, including the sockets, to Node
@@ -204,19 +213,25 @@ NODE_EXTRA_CA_CERTS="$bench/fake-iot/cert.pem" DOTENV_CONFIG_PATH="$bench/node.e
 ```
 
 It's ready when it prints `Porchlight API listening on http://localhost:4400`,
-after `Device inbox: reading porchlight-device-inbox`.
+after `Device inbox and update round: the Python server's worker's
+(INBOX_READER=python)`. To test Node alone, start it with `INBOX_READER=node`
+in front (`$env:INBOX_READER = "node"` in PowerShell): it then prints
+`Device inbox: reading porchlight-device-inbox` instead.
 
-### 3. For the pair: start the Python server
+### 3. For the pair: start the Python server and its worker
 
-Skip this step to test Node alone. In another terminal, from
+Skip this step to test Node alone. In two more terminals, from
 `porchlight-server`:
 
 ```sh
 uv run --env-file contract-tests/bench/python.env --env-file contract-tests/bench/cognito.env porchlight api
+uv run --env-file contract-tests/bench/python.env --env-file contract-tests/bench/cognito.env porchlight worker
 ```
 
-It's ready when it logs `Uvicorn running on http://127.0.0.1:8000`. The
-router reaches it there from inside Docker, through `host.docker.internal`.
+The api is ready when it logs `Uvicorn running on http://127.0.0.1:8000`.
+The router reaches it there from inside Docker, through
+`host.docker.internal`. The worker is ready when it logs `Worker started:
+the inbox and the update round`.
 
 ### 4. Run the tests
 

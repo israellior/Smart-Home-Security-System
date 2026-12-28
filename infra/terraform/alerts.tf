@@ -17,7 +17,7 @@ resource "aws_sns_topic_subscription" "alerts_email" {
   endpoint  = var.alert_email
 }
 
-# A doorbell message the API failed to handle five times running, set
+# A doorbell message the servers failed to handle five times running, set
 # aside in the dead-letter queue (iot.tf). Never weather: always a bug -
 # in the rule's envelope, or in a handler - and the message is there to
 # be read, fixed for, and redriven.
@@ -41,13 +41,15 @@ resource "aws_cloudwatch_metric_alarm" "device_inbox_dead_letters" {
   ok_actions    = [aws_sns_topic.alerts.arn]
 }
 
-# Messages waiting longer than anything healthy leaves them: the API is
-# not reading. It is down, or it has paused because the database is not
-# answering (devicelink/inbox.js) - which keeps every message safe, and
-# also quiet. Doorbells' alerts are waiting either way.
+# Messages waiting longer than anything healthy leaves them: nothing is
+# reading - the Python worker (worker.tf) and, until its INBOX_READER
+# says python, Node. Down, or paused because the database is not
+# answering (devicelink/_inbox.py, devicelink/inbox.js) - which keeps
+# every message safe, and also quiet. Doorbells' alerts are waiting
+# either way.
 resource "aws_cloudwatch_metric_alarm" "device_inbox_stuck" {
   alarm_name        = "porchlight-device-inbox-stuck"
-  alarm_description = "Doorbell messages have waited over five minutes: the API is not reading porchlight-device-inbox. Check the server, then the database."
+  alarm_description = "Doorbell messages have waited over five minutes: nothing is reading porchlight-device-inbox. Check the porchlight-worker service and its logs (stream prefix worker/), Node if its INBOX_READER is node, then the database."
 
   namespace   = "AWS/SQS"
   metric_name = "ApproximateAgeOfOldestMessage"

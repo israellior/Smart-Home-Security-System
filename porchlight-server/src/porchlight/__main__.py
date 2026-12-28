@@ -15,7 +15,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "part",
         choices=("api", "worker"),
-        help="api: HTTP and the browsers' socket. worker: the doorbells' inbox and the update tick.",
+        help="api: HTTP and the browsers' socket. worker: the doorbells' inbox and the update round.",
     )
     part = parser.parse_args(argv).part
     logs.configure()

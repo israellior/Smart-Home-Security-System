@@ -286,7 +286,8 @@ resource "aws_iam_role_policy" "server_task_removals" {
     Statement = [
       {
         # Doorbells' things and certificates only, and the one policy they
-        # get. Nothing that makes or attaches: that stays with Node.
+        # get. Making and attaching are the doorbell's own call's (below);
+        # it retires the certificates a new one replaces with these.
         Sid    = "RetireDoorbellIdentities"
         Effect = "Allow"
         Action = [
@@ -321,6 +322,50 @@ resource "aws_iam_role_policy" "server_task_removals" {
         Effect   = "Allow"
         Action   = ["cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminDeleteUser"]
         Resource = aws_cognito_user_pool.users.arn
+      }
+    ]
+  })
+}
+
+# The doorbell's own calls (step 4, module 8): its certificate, signed
+# from its own request in exchange for its credential, then its thing
+# made and the two attached, as Node (iam.tf); the certificates it
+# replaces are retired with the grants above. Then its KVS channel and
+# stream, made after the answer if it has none (liveview/_video.py,
+# Node's ensureVideo); describing and linking them are above too.
+resource "aws_iam_role_policy" "server_task_hardware" {
+  name = "doorbell-hardware"
+  role = aws_iam_role.server_task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        # Signing has no resource to scope to: the certificate does not
+        # exist yet.
+        Sid      = "SignDoorbellCertificates"
+        Effect   = "Allow"
+        Action   = "iot:CreateCertificateFromCsr"
+        Resource = "*"
+      },
+      {
+        # Doorbells' things and certificates only, and the one policy they
+        # get: the server cannot attach any other.
+        Sid      = "MakeDoorbellIdentities"
+        Effect   = "Allow"
+        Action   = ["iot:DescribeThing", "iot:CreateThing", "iot:AttachThingPrincipal", "iot:AttachPolicy"]
+        Resource = ["${local.iot_arn}:thing/*", "${local.iot_arn}:cert/*", aws_iot_policy.doorbell.arn]
+      },
+      {
+        Sid    = "MakeDoorbellVideo"
+        Effect = "Allow"
+        Action = [
+          "kinesisvideo:CreateSignalingChannel", "kinesisvideo:CreateStream",
+          "kinesisvideo:DescribeMediaStorageConfiguration"
+        ]
+        Resource = [
+          "${local.kvs_arn}:channel/porchlight-*/*",
+          "${local.kvs_arn}:stream/porchlight-*/*"
+        ]
       }
     ]
   })
@@ -535,7 +580,8 @@ resource "aws_lb_listener_rule" "event_routes" {
 
 # The faces, the fourth module (step 4, module 4): the people a doorbell
 # knows and their photos. The doorbell's side of it (its hello, its
-# verdicts) comes through the inbox, which Node reads.
+# verdicts) comes through the inbox, which the Python worker reads since
+# module 8 (worker.tf), or Node until its INBOX_READER says python.
 resource "aws_lb_listener_rule" "face_routes" {
   listener_arn = aws_lb_listener.https.arn
   priority     = 50
@@ -568,8 +614,8 @@ resource "aws_lb_listener_rule" "face_routes" {
 
 # Asking the doorbell to do something, the fifth module (step 4, module
 # 5): Update now, and scanning for and joining a network. What the
-# doorbell answers comes through the inbox, which Node reads. `/*` also
-# takes a slash at the end, which both servers allow.
+# doorbell answers comes through the inbox (worker.tf). `/*` also takes a
+# slash at the end, which both servers allow.
 resource "aws_lb_listener_rule" "command_routes" {
   listener_arn = aws_lb_listener.https.arn
   priority     = 60
@@ -607,8 +653,8 @@ resource "aws_lb_listener_rule" "command_routes" {
 # adding, claiming, joining, a doorbell's details and settings, a
 # person's notification settings and seen mark, the share code and the
 # members list. Regular expressions, because `*` can't tell these paths
-# from the ones staying with Node: /api/devices/* also covers the
-# doorbell's own /self and /iot-certificate and the live view. Each one
+# from the others: /api/devices/* also covers the doorbell's own /self
+# and /iot-certificate (rule 90) and the live view (Node's). Each one
 # allows a slash at the end, as both servers do.
 resource "aws_lb_listener_rule" "doorbell_routes" {
   listener_arn = aws_lb_listener.https.arn
@@ -755,6 +801,38 @@ resource "aws_lb_listener_rule" "account_routes" {
   }
 }
 
+# The doorbell's own calls (module 8): what it is (/self), and its
+# certificate in exchange for its credential (/iot-certificate). Every
+# method: the paths are only these, and the doorbell is no browser.
+resource "aws_lb_listener_rule" "hardware_routes" {
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 90
+
+  condition {
+    path_pattern {
+      regex_values = ["^/api/devices/[^/]+/(self|iot-certificate)/?$"]
+    }
+  }
+
+  action {
+    type = "forward"
+    forward {
+      target_group {
+        arn    = aws_lb_target_group.server.arn
+        weight = var.hardware_to_python_percent
+      }
+      target_group {
+        arn    = aws_lb_target_group.node.arn
+        weight = 100 - var.hardware_to_python_percent
+      }
+      stickiness {
+        enabled  = false
+        duration = 1
+      }
+    }
+  }
+}
+
 # ---------------------------------------------------------------------
 # The service
 # ---------------------------------------------------------------------
@@ -818,6 +896,9 @@ resource "aws_ecs_task_definition" "server" {
       # IoT Core's data endpoint, through which the server tells a
       # doorbell things (the faces' list): the one Node reads from SSM.
       { name = "IOT_DATA_ENDPOINT", value = data.aws_iot_endpoint.data.endpoint_address },
+      # The one IoT policy a doorbell's new certificate gets (iot.tf), by
+      # name from the resource, as Node's (config.tf).
+      { name = "IOT_DEVICE_POLICY", value = aws_iot_policy.doorbell.name },
       # Live video's two settings, as Node's (config.tf): with both, deleting
       # a doorbell deletes its KVS channel and stream too.
       { name = "VIDEO_CREDENTIALS_ENDPOINT", value = data.aws_iot_endpoint.credentials.endpoint_address },
