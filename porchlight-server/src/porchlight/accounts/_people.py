@@ -12,7 +12,7 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 import httpx2
 from bson import ObjectId
@@ -37,6 +37,19 @@ class Person:
 
 
 _FOR_AUTH = {"_id": 1, "signedOutAt": 1}
+_PROFILE = {"name": 1, "email": 1}
+
+
+def _usernames(document: Document) -> list[str]:
+    """The Cognito usernames of a person's identities (one each: Google, a password)."""
+    listed = document.get("cognito")
+    identities = cast(list[Any], listed) if isinstance(listed, list) else []
+    usernames: list[str] = []
+    for identity in identities:
+        username = cast(dict[str, Any], identity).get("username") if isinstance(identity, dict) else None
+        if isinstance(username, str):
+            usernames.append(username)
+    return usernames
 
 
 @dataclass(frozen=True)
@@ -96,6 +109,40 @@ class People:
             document["_id"]: Contact(name=document.get("name"), email=document.get("email"))
             async for document in found
         }
+
+    async def profile(self, user_id: ObjectId) -> Document | None:
+        """Their name and email, as the person sees them on their own page."""
+        return await self._users.find_one({"_id": user_id}, _PROFILE)
+
+    async def rename(self, user_id: ObjectId, name: str) -> Document | None:
+        """A new name (Node's findByIdAndUpdate, with Mongoose's updatedAt)."""
+        return await self._users.find_one_and_update(
+            {"_id": user_id},
+            {"$set": {"name": name, "updatedAt": now()}},
+            projection=_PROFILE,
+            return_document=ReturnDocument.AFTER,
+        )
+
+    async def sign_out_everywhere(self, user_id: ObjectId) -> list[str] | None:
+        """Every session that began before now is over (the sign-in check reads
+        signedOutAt). Their identities' Cognito usernames, or None if they
+        aren't here."""
+        at = now()
+        found = await self._users.find_one_and_update(
+            {"_id": user_id},
+            {"$set": {"signedOutAt": at, "updatedAt": at}},
+            projection={"cognito": 1},
+            return_document=ReturnDocument.AFTER,
+        )
+        return None if found is None else _usernames(found)
+
+    async def identities(self, user_id: ObjectId) -> list[str] | None:
+        """Their identities' Cognito usernames, or None if they aren't here."""
+        found = await self._users.find_one({"_id": user_id}, {"cognito": 1})
+        return None if found is None else _usernames(found)
+
+    async def delete(self, user_id: ObjectId) -> None:
+        await self._users.delete_one({"_id": user_id})
 
     async def existing(self, user_ids: Sequence[ObjectId]) -> set[ObjectId]:
         """Which of these people are still here."""

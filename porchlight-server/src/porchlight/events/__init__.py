@@ -8,7 +8,10 @@ reader stores them, with the same rules as ingest here, and pushes them),
 and recordings made from the live view (they need the recording turn,
 which moves with Live view). The unread counts on the doorbell list are
 counted here (`unread_counts`) and shown by Doorbells, which can't import
-this module (this one imports it), so api.py hands the counter over.
+this module (this one imports it), so api.py hands the counter over. A
+deleted doorbell's clips and events go through `forget_clips` and
+`forget_events` (module 7), which the removals package calls in Node's
+order.
 
 Live news goes to the browsers through Redis (shared/redis.py): Node holds
 their sockets and passes it on. Other modules use only what this file
@@ -22,9 +25,12 @@ from datetime import datetime
 from bson import ObjectId
 from pymongo.asynchronous.database import AsyncDatabase
 
+from porchlight.events._bucket import ClipBucket
 from porchlight.events._clips import Clips
 from porchlight.events._events import Events
+from porchlight.events._purge import forget_clips, forget_events
 from porchlight.events._retention import EVERY, FIRST_AFTER, sweep_if_ours
+from porchlight.events._routes import bucket as clip_bucket
 from porchlight.events._routes import made_bucket, router
 from porchlight.shared.resources import Document, Resources
 
@@ -49,4 +55,4 @@ async def unread_counts(
     return await Events(db).unread(marks)
 
 
-__all__ = ["router", "start", "unread_counts"]
+__all__ = ["ClipBucket", "clip_bucket", "forget_clips", "forget_events", "router", "start", "unread_counts"]

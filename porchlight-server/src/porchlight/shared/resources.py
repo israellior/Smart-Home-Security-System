@@ -22,7 +22,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from porchlight.shared import redis
 from porchlight.shared.background import Background
 from porchlight.shared.doorbell_link import DoorbellLink, iot_core_link
-from porchlight.shared.redis import Leases, News, NoNews, RedisNews
+from porchlight.shared.redis import Leases, News, NoNews, NoOrders, Orders, RedisNews, RedisOrders
 from porchlight.shared.settings import Settings
 
 type Document = dict[str, Any]
@@ -35,6 +35,8 @@ class Resources:
     http: httpx2.AsyncClient
     news: News
     """Live news for the browsers' sockets (redis.py)."""
+    orders: Orders
+    """Orders for whoever holds those sockets and the live calls (redis.py)."""
     link: DoorbellLink
     """What the server says to a doorbell (doorbell_link.py)."""
     leases: Leases
@@ -59,10 +61,11 @@ async def open_resources(
     *,
     http_transport: httpx2.AsyncBaseTransport | None = None,
     news: News | None = None,
+    orders: Orders | None = None,
     link: DoorbellLink | None = None,
 ) -> AsyncGenerator[Resources]:
-    """`http_transport`, `news` and `link` stand in for the network, Redis and
-    IoT Core, for tests."""
+    """`http_transport`, `news`, `orders` and `link` stand in for the network,
+    Redis and IoT Core, for tests."""
     # tz_aware: dates come back in UTC with their zone, so they compare with
     # datetime.now(UTC). Connecting waits for the first query, so starting
     # without a reachable database is possible (and the health check works).
@@ -83,6 +86,8 @@ async def open_resources(
     )
     if news is None:
         news = RedisNews(shared) if shared is not None else NoNews()
+    if orders is None:
+        orders = RedisOrders(shared) if shared is not None else NoOrders()
     if link is None:
         link = iot_core_link(settings)
     background = Background()
@@ -92,6 +97,7 @@ async def open_resources(
             db=mongo.get_default_database(),
             http=http,
             news=news,
+            orders=orders,
             link=link,
             leases=Leases(shared),
             background=background,

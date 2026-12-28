@@ -145,6 +145,10 @@ class People:
     async def delete(self, person: Person) -> None:
         await self._people.delete_one({"_id": person.id})
 
+    async def delete_all(self, device: ObjectId) -> None:
+        """Everyone this doorbell knew (its purge)."""
+        await self._people.delete_many({"device": device})
+
     async def add_photo(self, person: Person, photo: Photo, *, at_most: int) -> Person | None:
         """Adds a photo unless they already have `at_most`, in one write, so
         two uploads at once can't both take the last place. None when refused

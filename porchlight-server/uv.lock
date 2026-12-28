@@ -448,7 +448,7 @@ dev = [
     { name = "pyright" },
     { name = "pytest" },
     { name = "ruff" },
-    { name = "types-boto3", extra = ["iot-data", "s3"] },
+    { name = "types-boto3", extra = ["cognito-idp", "iot", "iot-data", "kinesisvideo", "s3"] },
 ]
 
 [package.metadata]
@@ -473,7 +473,7 @@ dev = [
     { name = "pyright", specifier = ">=1.1.414" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.8" },
-    { name = "types-boto3", extras = ["iot-data", "s3"], specifier = ">=1.44.23" },
+    { name = "types-boto3", extras = ["cognito-idp", "iot", "iot-data", "kinesisvideo", "s3"], specifier = ">=1.44.23" },
 ]
 
 [[package]]
@@ -772,11 +772,38 @@ wheels = [
 ]
 
 [package.optional-dependencies]
+cognito-idp = [
+    { name = "types-boto3-cognito-idp" },
+]
+iot = [
+    { name = "types-boto3-iot" },
+]
 iot-data = [
     { name = "types-boto3-iot-data" },
 ]
+kinesisvideo = [
+    { name = "types-boto3-kinesisvideo" },
+]
 s3 = [
     { name = "types-boto3-s3" },
+]
+
+[[package]]
+name = "types-boto3-cognito-idp"
+version = "1.44.7"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/7f/cd/93fa50f3bc7a5d598822734ec569fa01037a3d9ab697604840ec790b540a/types_boto3_cognito_idp-1.44.7.tar.gz", hash = "sha256:959e2f09da83a54c82e85f6f4d0ceaf93e2b4b4558c662f1817298b6a0370932", size = 62696, upload-time = "2026-11-20T00:01:28.446Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ec/bc/ba99473a44444dc7b0b81311992a6210d9895e2f7ad16b4059a8f0a7f0f7/types_boto3_cognito_idp-1.44.7-py3-none-any.whl", hash = "sha256:1e06fcf9a379d9056d1fc1ced89314cdbfe1c6269fec022bf5ee02f56c969711", size = 69413, upload-time = "2026-11-20T00:01:26.516Z" },
+]
+
+[[package]]
+name = "types-boto3-iot"
+version = "1.44.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/9d/44/bbb7b6176233d4516043207aca5c07f8349fd556a4a9c7e2a660ff4a4d91/types_boto3_iot-1.44.0.tar.gz", hash = "sha256:74aeb59149406f28bb5e0e648feb08a84e5ed7323c95399cdaec2c2053357147", size = 111769, upload-time = "2026-11-10T22:46:00.793Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/02/57/5153f9ae2632b6125fde90014fcca3520f24fb1ddfcde6c5229559c1a598/types_boto3_iot-1.44.0-py3-none-any.whl", hash = "sha256:070fdcb8ef938f300c7a97277f67df619aa98bb9475af6d089f694807aff1c0d", size = 119322, upload-time = "2026-11-10T22:45:58.369Z" },
 ]
 
 [[package]]
@@ -786,6 +813,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/32/02/7d1d3d82d1559f6f9645fae7e9224f85927e44e74ba8214b6aa6058122e4/types_boto3_iot_data-1.44.0.tar.gz", hash = "sha256:02846191c405b53fcff6b7ecdd8cf327f198cf591035a6fdda3c4250176fe4de", size = 17949, upload-time = "2026-11-10T22:46:03.052Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/50/23/536582d2cb75f8ceda844cf0ed5cb42197cf83a07b588612bcf1a3f953c2/types_boto3_iot_data-1.44.0-py3-none-any.whl", hash = "sha256:4fdf9e39ad8243d0fad20e7563f953f3d1463fb449d92c65d44d7e794c1ac8c5", size = 23706, upload-time = "2026-11-10T22:46:01.304Z" },
+]
+
+[[package]]
+name = "types-boto3-kinesisvideo"
+version = "1.44.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/7f/a0/abc13c327e22bb9f1aff7a1ad1def7a24b4043b83d070018dd8139a2179c/types_boto3_kinesisvideo-1.44.0.tar.gz", hash = "sha256:28ea988ab25e7d9557fe61f1be1bcc2c2afd27a56478955de5e3f2b21576bc86", size = 22153, upload-time = "2026-11-10T22:46:36.242Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/03/4e/7ec5e7695fcf99675fbd8bc06b68050f92dbcc65c28712151b3048dbe3ae/types_boto3_kinesisvideo-1.44.0-py3-none-any.whl", hash = "sha256:6a8a39482082ddb5ec77b0f34e72256477784dce60582be6d802f63c284b3e6f", size = 30741, upload-time = "2026-11-10T22:46:34.806Z" },
 ]
 
 [[package]]

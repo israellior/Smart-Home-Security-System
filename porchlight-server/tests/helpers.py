@@ -24,7 +24,7 @@ from porchlight.accounts import Caller, current_user
 from porchlight.api import create_app
 from porchlight.events._bucket import GRANT, PLAYBACK, Grant, Link, clip_key, pending_key
 from porchlight.shared.doorbell_link import OFFLINE, SENT, Delivery, in_parts, rule_for
-from porchlight.shared.redis import News
+from porchlight.shared.redis import News, Order, order_message
 from porchlight.shared.resources import Resources
 from porchlight.shared.settings import Settings
 
@@ -106,12 +106,13 @@ def running(
     signed_in: SignedInAs | None,
     *,
     news: News | None = None,
+    orders: HeardOrders | None = None,
     link: RecordingLink | None = None,
 ) -> TestClient:
     """The api, with calls out going to `network`, and the sign-in check
-    replaced by `signed_in` (None keeps the real check). `news` hears what
-    would go to Redis, and `link` what would go to a doorbell."""
-    app = create_app(app_settings, http_transport=network.transport(), news=news, link=link)
+    replaced by `signed_in` (None keeps the real check). `news` and `orders`
+    hear what would go to Redis, and `link` what would go to a doorbell."""
+    app = create_app(app_settings, http_transport=network.transport(), news=news, orders=orders, link=link)
     if signed_in is not None:
         app.dependency_overrides[current_user] = lambda: signed_in.caller
     return TestClient(app)
@@ -128,6 +129,20 @@ class HeardNews:
 
     def frames(self, kind: str | None = None) -> list[dict[str, Any]]:
         return [frame for _, frame in self.told if kind is None or frame.get("type") == kind]
+
+
+@dataclass
+class HeardOrders:
+    """Orders for Node, heard in memory instead of published to Redis."""
+
+    given: list[Order] = field(default_factory=list[Order])
+
+    async def give(self, order: Order) -> None:
+        self.given.append(order)
+
+    def messages(self) -> list[dict[str, str]]:
+        """As they would go on the channel."""
+        return [order_message(order) for order in self.given]
 
 
 @dataclass

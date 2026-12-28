@@ -150,14 +150,30 @@ variable "commands_to_python_percent" {
 variable "doorbells_to_python_percent" {
   description = "The share of the doorbell requests (the app's main screen; 0-100) the load balancer sends to the Python server; the rest go to Node."
   type        = number
-  # Step 4, module 6: 0 while the Python server is tried through the test
-  # header, then 100. Either server may take any one request (the
-  # contract tests run them mixed). 0 is the way back while Node still
-  # has the routes (server.tf, doorbell_routes and doorbell_details).
-  default = 0
+  # Step 4, module 6: 0 while the Python server was tried through the
+  # test header (2026-12-28: the same 401s as Node on all 15 paths, with
+  # and without a slash at the end), then 100. Either server may take
+  # any one request (the contract tests run them mixed). 0 is the way
+  # back while Node still has the routes (server.tf, doorbell_routes and
+  # doorbell_details).
+  default = 100
 
   validation {
     condition     = var.doorbells_to_python_percent >= 0 && var.doorbells_to_python_percent <= 100 && floor(var.doorbells_to_python_percent) == var.doorbells_to_python_percent
+    error_message = "A whole number from 0 to 100."
+  }
+}
+
+variable "accounts_to_python_percent" {
+  description = "The share of the account requests, deleting a doorbell and removing a member (0-100) the load balancer sends to the Python server; the rest go to Node."
+  type        = number
+  # Step 4, module 7: 0 while the Python server is tried through the test
+  # header. 0 is the way back while Node still has the routes (server.tf,
+  # removal_routes and account_routes).
+  default = 0
+
+  validation {
+    condition     = var.accounts_to_python_percent >= 0 && var.accounts_to_python_percent <= 100 && floor(var.accounts_to_python_percent) == var.accounts_to_python_percent
     error_message = "A whole number from 0 to 100."
   }
 }

@@ -253,6 +253,10 @@ class Events:
         )
         return {row["_id"]: row["count"] async for row in rows}
 
+    async def delete_all(self, device: ObjectId) -> None:
+        """Everything that happened at this doorbell (its purge)."""
+        await self._events.delete_many({"device": device})
+
     async def find(self, device: ObjectId, event_id: str) -> Document | None:
         return await self._events.find_one({"device": device, "eventId": event_id})
 

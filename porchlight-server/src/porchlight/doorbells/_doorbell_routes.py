@@ -2,15 +2,15 @@
 adding one, claiming new hardware, joining with a share code, a doorbell's
 details and settings, the person's own notification settings and how far
 they've seen, the share code, and who is on it. Node's deviceController
-(module 6, 2026-12-28): its checks in its order, with its words.
-
-Still in Node: deleting a doorbell and removing someone from it (which is
-also how a member leaves). Both reach what only Node holds: deleting tells
-the doorbell, retires its certificate and forgets its live calls; removing
-closes that person's open screens.
+(module 6, 2026-12-28): its checks in its order, with its words. Removing
+someone, which is also how a member leaves, came in module 7: their open
+screens are closed by whoever holds them (an order: shared/redis.py).
+Deleting a doorbell is the removals package's, since it reaches into Events.
 
 Choices made differently from Node: a body that is JSON but not an object
 (null, a number, text) is read as an empty one, where Node answers 500.
+Someone removed by their id in capitals has their screens closed too (Node
+compares the id as typed, and misses them).
 """
 
 import contextlib
@@ -25,7 +25,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
 
 from porchlight.accounts import SignedIn, contacts
-from porchlight.doorbells._access import NOT_FOUND, BelongsTo, OwnsIt
+from porchlight.doorbells._access import NOT_FOUND, BelongsTo, MemberOf, OwnsIt
 from porchlight.doorbells._codes import (
     claim_code,
     claim_hash,
@@ -39,6 +39,7 @@ from porchlight.doorbells._rules import EDITABLE, OWNER_ONLY, TRIMMED, invalid
 from porchlight.doorbells._view import for_member, role_of, watermark
 from porchlight.shared.database import js_json, js_time, js_trim, js_truthy, now
 from porchlight.shared.limits import RateLimits
+from porchlight.shared.redis import EndMember
 from porchlight.shared.resources import Document, Resources, resources
 
 SHARE_CODE_NEEDED = "A share code is required"
@@ -55,6 +56,10 @@ ALREADY_OWNED = "That doorbell is already set up. Ask its owner to share it with
 SPENT_JUST_NOW = "That code has already been used"
 ONLY_OWNER_CHANGES = "Only the doorbell owner can change that"
 NO_SHARE_CODE = "Could not allocate a share code, please try again"
+MEMBER_NOT_FOUND = "Member not found"
+ONLY_OWNER_REMOVES = "Only the doorbell owner can remove other people"
+OWNER_CANNOT_LEAVE = "The owner cannot leave a doorbell. Delete it instead."
+OWNER_CANNOT_GO = "The owner cannot be removed"
 
 SHARE_CODE_TRIES = 5
 """A new code that happens to be taken is made again, this many times in all."""
@@ -339,3 +344,26 @@ async def members(caller: BelongsTo, r: TheResources) -> dict[str, object]:
             }
         )
     return {"members": js_json(shown)}
+
+
+@router.delete("/{device}/members/{user_id}", status_code=204)
+async def remove_member(user_id: str, caller: MemberOf, r: TheResources) -> Response:
+    """The owner removing someone, or anyone leaving. The owner can do
+    neither to themselves: nobody would be left to manage or delete it."""
+    if not ObjectId.is_valid(user_id):
+        raise HTTPException(status_code=404, detail=MEMBER_NOT_FOUND)
+    # As typed, as Node compares it: their own id in capitals isn't "me".
+    is_self = user_id == str(caller.user_id)
+    if not is_self and caller.role != "owner":
+        raise HTTPException(status_code=403, detail=ONLY_OWNER_REMOVES)
+    memberships = Memberships(r.db)
+    target = await memberships.get(caller.doorbell.id, ObjectId(user_id))
+    if target is None:
+        raise HTTPException(status_code=404, detail=MEMBER_NOT_FOUND)
+    if role_of(target) == "owner":
+        raise HTTPException(status_code=409, detail=OWNER_CANNOT_LEAVE if is_self else OWNER_CANNOT_GO)
+    await memberships.remove(target["_id"])
+    # Their live line to this doorbell, and any live view they have open,
+    # go with the membership rather than at their next reconnect.
+    await r.orders.give(EndMember(doorbell=caller.doorbell.id, user=target["user"]))
+    return Response(status_code=204)

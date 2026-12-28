@@ -1,5 +1,6 @@
 """What the copies share through Redis: live news for the browsers' sockets,
-and leases, so that one copy does a job meant to be done once.
+orders for whoever holds them, and leases, so that one copy does a job meant
+to be done once.
 
 Redis is ElastiCache Serverless for Valkey in AWS, and a one-node cluster on
 the bench (contract-tests/bench). Serverless is a cluster behind a single
@@ -19,6 +20,7 @@ import json
 import logging
 import secrets
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Protocol, cast
 from urllib.parse import unquote, urlsplit, urlunsplit
@@ -38,6 +40,10 @@ log = logging.getLogger(__name__)
 NEWS_CHANNEL = "porchlight:browsers"
 """Where live news is published, as `{"doorbell": "<id>", "frame": {...}}`.
 Node listens here while it holds the sockets (src/signaling/news.js)."""
+
+ORDERS_CHANNEL = "porchlight:orders"
+"""Where orders are published, as `{"order": "<name>", ...}`. Node carries
+them out while it holds the sockets and the live calls (src/signaling/orders.js)."""
 
 LEASE_PREFIX = "porchlight:lease:"
 
@@ -162,6 +168,83 @@ class NoNews:
     """Without Redis: nobody would hear it."""
 
     async def tell(self, doorbell: ObjectId, frame: Mapping[str, object]) -> None:
+        return None
+
+
+@dataclass(frozen=True)
+class EndMember:
+    """Someone removed from a doorbell, or leaving it: their sockets on it
+    close for good, and their viewer sessions end (Node's disconnectMember)."""
+
+    doorbell: ObjectId
+    user: ObjectId
+
+
+@dataclass(frozen=True)
+class EndUser:
+    """Everything a person has open closes for good: signed out everywhere,
+    or the account deleted (Node's disconnectUser). Without a reason Node
+    says "Signed out"."""
+
+    user: ObjectId
+    reason: str | None = None
+
+
+@dataclass(frozen=True)
+class ForgetDoorbell:
+    """A doorbell deleted: its live calls and its signal strength go, with
+    nobody told (there is no doorbell left to tell)."""
+
+    doorbell: ObjectId
+
+
+type Order = EndMember | EndUser | ForgetDoorbell
+"""What only the holder of the sockets and live calls can do, asked of it.
+Each is a Command (GoF): a name and its fields, carried to whoever holds
+them. Node, until the browsers' socket moves (Live view)."""
+
+
+def order_message(order: Order) -> dict[str, str]:
+    """An order as it goes on the channel (Node's orders.js reads it)."""
+    match order:
+        case EndMember(doorbell=doorbell, user=user):
+            return {"order": "end-member", "doorbell": str(doorbell), "user": str(user)}
+        case EndUser(user=user, reason=reason):
+            message = {"order": "end-user", "user": str(user)}
+            if reason is not None:
+                message["reason"] = reason
+            return message
+        case ForgetDoorbell(doorbell=doorbell):
+            return {"order": "forget-doorbell", "doorbell": str(doorbell)}
+
+
+class Orders(Protocol):
+    """Orders for whoever holds the browsers' sockets and the live calls. An
+    Adapter, as News is: the modules give an order, not a Redis command, and
+    the tests hear them in memory."""
+
+    async def give(self, order: Order) -> None:
+        """Sends the order to every copy that holds sockets. Never raises."""
+        ...
+
+
+class RedisOrders:
+    def __init__(self, redis: RedisCluster) -> None:
+        self._redis = redis
+
+    async def give(self, order: Order) -> None:
+        message = order_message(order)
+        try:
+            async with asyncio.timeout(TIMEOUT_SECONDS):
+                await self._redis.spublish(ORDERS_CHANNEL, json.dumps(message, separators=(",", ":")))
+        except _FAILURES as error:
+            log.warning("Order %s not published: %s", message["order"], error)
+
+
+class NoOrders:
+    """Without Redis: nobody holds a socket to close."""
+
+    async def give(self, order: Order) -> None:
         return None
 
 

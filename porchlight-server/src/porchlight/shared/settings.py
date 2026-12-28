@@ -115,6 +115,29 @@ class Settings(BaseSettings):
     a code printed on hardware Node set up still matches. Under 16 characters
     claiming answers 503, as in Node."""
 
+    video_credentials_endpoint: str | None = None
+    """IoT Core's credentials endpoint, through which the doorbells get their
+    KVS keys. With VIDEO_ROLE_ALIAS it says live video is set up (Node's
+    test): deleting a doorbell then deletes its KVS channel and stream too."""
+
+    video_role_alias: str | None = None
+    """The role alias the doorbells' KVS keys come from (iot.tf)."""
+
+    cognito_admin_via_cli: bool = False
+    """Only for the bench, never in AWS: Cognito's admin calls (signing out
+    everywhere, deleting an account) are signed with what `aws configure
+    export-credentials` gives for AWS_PROFILE, as the contract tests sign
+    theirs. The bench's other AWS calls go to stand-ins with stand-in keys,
+    and the test user pool is real. In AWS the task role signs them."""
+
+    aws_profile: str | None = None
+    """The AWS CLI profile COGNITO_ADMIN_VIA_CLI reads (the bench's
+    cognito.env names it). Nothing else reads it here."""
+
+    @property
+    def video_configured(self) -> bool:
+        return self.video_credentials_endpoint is not None and self.video_role_alias is not None
+
     @property
     def storage_configured(self) -> bool:
         return self.storage_bucket is not None and (self.aws_region or self.storage_endpoint) is not None
@@ -129,6 +152,8 @@ class Settings(BaseSettings):
             raise ValueError(
                 "STORAGE_ACCESS_KEY_ID and STORAGE_SECRET_ACCESS_KEY go together: set both, or neither."
             )
+        if self.cognito_admin_via_cli and not self.aws_profile:
+            raise ValueError("COGNITO_ADMIN_VIA_CLI takes AWS_PROFILE: the profile `aws login` signed in.")
         if self.redis_iam_cache is not None:
             parts = urlsplit(self.redis_url.get_secret_value()) if self.redis_url else None
             if parts is None or not parts.username or parts.password is not None or not self.aws_region:
