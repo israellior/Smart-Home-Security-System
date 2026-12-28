@@ -222,8 +222,8 @@ resource "aws_iam_role_policy" "server_task_clips" {
 # the credentials that signed it and this role's are temporary.
 # GetObject still, so a photo's size and a link signed here without
 # the key work. And the list itself goes to the doorbell through IoT
-# Core's publish API: on its faces-sync topic only. A command gets its
-# topic here when the module that sends it moves.
+# Core's publish API: on its faces-sync topic only. Each command gets
+# its topic when the module that sends it moves (the commands, below).
 resource "aws_iam_role_policy" "server_task_faces" {
   name = "doorbell-faces"
   role = aws_iam_role.server_task.id
@@ -245,6 +245,28 @@ resource "aws_iam_role_policy" "server_task_faces" {
         Resource = "${local.iot_arn}:topic/porchlight/*/down/faces-sync"
       }
     ]
+  })
+}
+
+# Asking the doorbell to do something (step 4, module 5): Update now,
+# and scanning for and joining a network, each on its own down topic and
+# no other. The update's two-hour download link is signed with the
+# storage user's key, which may read releases/ already; nothing in the
+# bucket is added here.
+resource "aws_iam_role_policy" "server_task_commands" {
+  name = "doorbell-commands"
+  role = aws_iam_role.server_task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid    = "AskTheDoorbell"
+      Effect = "Allow"
+      Action = "iot:Publish"
+      Resource = [
+        for command in ["update", "wifi-scan", "wifi-join"] :
+        "${local.iot_arn}:topic/porchlight/*/down/${command}"
+      ]
+    }]
   })
 }
 
@@ -478,6 +500,43 @@ resource "aws_lb_listener_rule" "face_routes" {
       target_group {
         arn    = aws_lb_target_group.node.arn
         weight = 100 - var.faces_to_python_percent
+      }
+      # As AWS stores it when off, so the plan stays clean.
+      stickiness {
+        enabled  = false
+        duration = 1
+      }
+    }
+  }
+}
+
+# Asking the doorbell to do something, the fifth module (step 4, module
+# 5): Update now, and scanning for and joining a network. What the
+# doorbell answers comes through the inbox, which Node reads. `/*` also
+# takes a slash at the end, which both servers allow.
+resource "aws_lb_listener_rule" "command_routes" {
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 60
+
+  condition {
+    path_pattern {
+      values = [
+        "/api/devices/*/update", "/api/devices/*/update/*",
+        "/api/devices/*/wifi", "/api/devices/*/wifi/*",
+      ]
+    }
+  }
+
+  action {
+    type = "forward"
+    forward {
+      target_group {
+        arn    = aws_lb_target_group.server.arn
+        weight = var.commands_to_python_percent
+      }
+      target_group {
+        arn    = aws_lb_target_group.node.arn
+        weight = 100 - var.commands_to_python_percent
       }
       # As AWS stores it when off, so the plan stays clean.
       stickiness {

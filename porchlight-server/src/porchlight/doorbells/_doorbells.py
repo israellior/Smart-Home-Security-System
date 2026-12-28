@@ -1,7 +1,8 @@
 """The doorbells (`devices`) and who belongs to each (`memberships`), as far
 as the modules that moved before Doorbells need them: which doorbell a
-request is about, whether the caller belongs to it, and which doorbell is
-calling.
+request is about, whether the caller belongs to it, which doorbell is
+calling, its faces' revision, and its software and presence (what it may
+be asked to do).
 
 Read as Node's models have them (models/Device.js, models/Membership.js),
 since Node writes them until Doorbells moves.
@@ -61,20 +62,82 @@ class FacesState:
         return isinstance(has, int) and not isinstance(has, bool) and has == self.revision
 
 
+@dataclass(frozen=True)
+class Software:
+    """A doorbell's software as Node's updates see it, read fresh: what its
+    last hello said it runs and can do, the update in flight or the last
+    one to finish, and whether it's there to be asked anything."""
+
+    device_id: str | None
+    online: bool
+    """Node's isOnline, as for the faces."""
+    firmware: Document | None
+    """Its last hello: `version` (the bundle that put its system there),
+    `updater` and `wifi` (whether it can take updates, and change networks,
+    when asked), `kvsCall`, `reportedAt`. None before its first hello."""
+    update: Document | None
+    """Device.update: `state`, `version`, `fromVersion`, `error`, `progress`,
+    `startedAt`, `changedAt`, `finishedAt`."""
+    failed_version: str | None
+    """A release that rolled back on it, not offered again on its own."""
+    auto_update: bool
+    """Updates at 3 a.m. unless the owner turned them off."""
+
+    @property
+    def version(self) -> str | None:
+        found = self.firmware.get("version") if self.firmware else None
+        return found if isinstance(found, str) else None
+
+    def can(self, ability: str) -> bool:
+        """What its last hello said it can do when asked (`updater`, `wifi`)."""
+        return self.firmware is not None and self.firmware.get(ability) is True
+
+
+SOFTWARE_FIELDS = {
+    "deviceId": 1,
+    "connected": 1,
+    "presence": 1,
+    "firmware": 1,
+    "update": 1,
+    "failedVersion": 1,
+    "autoUpdate": 1,
+}
+"""What `software_of` reads, for a query that returns it."""
+
 _FIELDS = {"_id": 1, "deviceId": 1, "name": 1}
 _FACES_FIELDS = {"deviceId": 1, "facesRevision": 1, "faces": 1, "connected": 1, "presence": 1}
+
+
+def _online(document: Document) -> bool:
+    presence = document.get("presence")
+    via = cast(dict[str, Any], presence).get("via") if isinstance(presence, dict) else None
+    return via == "iot" and document.get("connected") is True
 
 
 def _faces_state(document: Document) -> FacesState:
     revision = document.get("facesRevision")
     reported = document.get("faces")
-    presence = document.get("presence")
-    via = cast(dict[str, Any], presence).get("via") if isinstance(presence, dict) else None
     return FacesState(
         device_id=document.get("deviceId"),
         revision=revision if isinstance(revision, int) and not isinstance(revision, bool) else 0,
         reported=cast(Document, reported) if isinstance(reported, dict) else None,
-        online=via == "iot" and document.get("connected") is True,
+        online=_online(document),
+    )
+
+
+def software_of(document: Document) -> Software:
+    """A doorbell's software from its document (SOFTWARE_FIELDS at least),
+    read leniently, as Mongoose fills in what isn't there."""
+    firmware = document.get("firmware")
+    update = document.get("update")
+    failed = document.get("failedVersion")
+    return Software(
+        device_id=document.get("deviceId"),
+        online=_online(document),
+        firmware=cast(Document, firmware) if isinstance(firmware, dict) else None,
+        update=cast(Document, update) if isinstance(update, dict) else None,
+        failed_version=failed if isinstance(failed, str) else None,
+        auto_update=document.get("autoUpdate") is not False,
     )
 
 
@@ -103,6 +166,10 @@ class Doorbells:
             credential_hash=found.get("credentialHash"),
             last_contact_at=found.get("lastContactAt"),
         )
+
+    async def software(self, doorbell_id: ObjectId) -> Software | None:
+        found = await self._devices.find_one({"_id": doorbell_id}, SOFTWARE_FIELDS)
+        return software_of(found) if found else None
 
     async def faces_state(self, doorbell_id: ObjectId) -> FacesState | None:
         found = await self._devices.find_one({"_id": doorbell_id}, _FACES_FIELDS)
