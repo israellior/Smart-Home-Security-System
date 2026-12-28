@@ -59,6 +59,7 @@ def create_app(
         redirect_slashes=False,
         lifespan=lifespan,
     )
+    doorbells.use_unread_counts(app, events.unread_counts)
     http.install(
         app,
         client_origin=settings.client_origin,

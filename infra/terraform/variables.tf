@@ -147,6 +147,21 @@ variable "commands_to_python_percent" {
   }
 }
 
+variable "doorbells_to_python_percent" {
+  description = "The share of the doorbell requests (the app's main screen; 0-100) the load balancer sends to the Python server; the rest go to Node."
+  type        = number
+  # Step 4, module 6: 0 while the Python server is tried through the test
+  # header, then 100. Either server may take any one request (the
+  # contract tests run them mixed). 0 is the way back while Node still
+  # has the routes (server.tf, doorbell_routes and doorbell_details).
+  default = 0
+
+  validation {
+    condition     = var.doorbells_to_python_percent >= 0 && var.doorbells_to_python_percent <= 100 && floor(var.doorbells_to_python_percent) == var.doorbells_to_python_percent
+    error_message = "A whole number from 0 to 100."
+  }
+}
+
 variable "releases_to_python_percent" {
   description = "The share of /api/releases requests (0 or 100) the load balancer sends to the Python server; the rest go to Node."
   type        = number

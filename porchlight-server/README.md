@@ -11,7 +11,7 @@ each route to whichever server owns it. The doorbell doesn't change.
 | this folder | the server: one codebase and one image, which runs as the **api** (HTTP, and in time the browsers' socket) or the **worker** (in time the doorbells' inbox and the update tick) |
 | [`contract-tests`](contract-tests/README.md) | black-box tests of the API, run against Node alone or against both servers behind a router, as production will be during the move |
 
-Five modules have moved, or are moving:
+Six modules have moved, or are moving:
 
 - **Notifications** (`/api/push/*`): the browsers' push subscriptions and
   the test notification.
@@ -23,8 +23,8 @@ Five modules have moved, or are moving:
 - **Events** (`/api/devices/{id}/events...`, `/api/clips/*`): the Activity
   list, saving, playback links, and the doorbell's clip upload, with the
   alert pushed to whoever wants it and the hourly clean-up of what nobody
-  saved. Still with Node: the alerts that arrive through IoT Core,
-  recordings from the live view, and the unread counts.
+  saved. Still with Node: the alerts that arrive through IoT Core and
+  recordings from the live view.
 - **Faces** (`/api/devices/{id}/faces...`): the people a doorbell knows,
   their names and photos. Each change raises the doorbell's faces revision,
   tells the screens, and sends the new list to the doorbell through IoT
@@ -38,6 +38,15 @@ Five modules have moved, or are moving:
   what the doorbell answers (its progress, the networks it sees, how the
   move goes) and the nightly update round. Both servers start updates, so
   the start is claimed in the write, as Node claims it.
+- **Doorbells** (`/api/devices`, `/api/devices/claim`, `/api/devices/join`,
+  a doorbell's details and settings, `/preferences`, `/seen`,
+  `/share-code`, `/members`): the app's main screen. The list with what's
+  new on each doorbell, adding one, claiming hardware with the code on the
+  unit (wrong codes counted per person and per code in the database, so
+  every copy shares the count), joining with a share code, a person's own
+  notification settings, and who is on it. Still with Node: deleting a
+  doorbell and removing someone from it, which both reach its live
+  connections.
 
 Under them is what every module will share:
 
@@ -89,6 +98,7 @@ setting (see `src/porchlight/shared/settings.py`). The api needs
 | `IOT_DATA_ENDPOINT` (the account's IoT Core data address), with `IOT_DATA_CA_BUNDLE` for a stand-in's certificate | a change to the faces can't reach the doorbell until its next hello, and Update now and Wi-Fi answer that the doorbell is offline |
 | `REDIS_URL` (`rediss://` for TLS) | live news reaches nobody, and every copy runs the hourly clean-up (harmless, but wasted work with more than one). A Redis that can't be reached never fails a request |
 | `REDIS_IAM_CACHE` (the ElastiCache cache's name), with `REDIS_URL` naming a user and no password (`rediss://porchlight-server@<address>:6379`) and `AWS_REGION` | Redis is signed in to without a password, as on the bench. Set without those, it stops the api at startup |
+| `CLAIM_CODE_PEPPER` (Node's, 16 characters or more) | claiming hardware answers 503, "not configured" |
 | `CLIENT_ORIGIN` | CORS allows `http://localhost:5173` |
 
 The contract tests' bench has a ready settings file. From this folder:
@@ -201,8 +211,12 @@ is trusted: setting the share to 0 and applying is the way back, in
 seconds. Updates' catalogue, `/api/releases` and `/api/releases/*`, works
 the same way with `releases_to_python_percent`, which is 0 or 100, as do
 Events' routes with `events_to_python_percent`, Faces' with
-`faces_to_python_percent` and the doorbell commands' with
-`commands_to_python_percent`.
+`faces_to_python_percent`, the doorbell commands' with
+`commands_to_python_percent` and Doorbells' with
+`doorbells_to_python_percent`. Doorbells' rules are regular expressions,
+since `/api/devices/*` would also take the doorbell's own calls and the
+live view, and a doorbell's own path goes to Python for GET and PATCH
+only, so deleting one stays with Node.
 
 - **Releases** are `.github/workflows/deploy-server.yml`, on every push to
   `main` that touches this folder (not the contract tests). It builds the
@@ -212,8 +226,8 @@ Events' routes with `events_to_python_percent`, Faces' with
   Everything else in the task definition is Terraform's, and goes out with
   the next release (or "Run workflow").
 - **Settings** come from the task definition: plain values from Terraform,
-  and `MONGODB_URI`, the VAPID pair, `RELEASE_TOKEN` and the storage key
-  from Node's own SSM parameters. In the bucket, the task role may sign
+  and `MONGODB_URI`, the VAPID pair, `RELEASE_TOKEN`, the storage key and
+  `CLAIM_CODE_PEPPER` from Node's own SSM parameters. In the bucket, the task role may sign
   uploads to and read `releases/`, and read, write and delete `pending/`,
   `clips/` and `faces/`, and nothing else in it. In IoT Core it may publish
   only to a doorbell's down topics for the commands that have moved:

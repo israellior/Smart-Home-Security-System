@@ -437,6 +437,7 @@ dependencies = [
     { name = "pyjwt", extra = ["crypto"] },
     { name = "pymongo", extra = ["aws"] },
     { name = "redis" },
+    { name = "tzdata" },
     { name = "uvicorn" },
     { name = "uvloop", marker = "sys_platform != 'win32'" },
 ]
@@ -461,6 +462,7 @@ requires-dist = [
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15.1" },
     { name = "pymongo", extras = ["aws"], specifier = ">=4.20.3" },
     { name = "redis", specifier = ">=8.2.1" },
+    { name = "tzdata", specifier = ">=2026.6" },
     { name = "uvicorn", specifier = ">=0.58.0" },
     { name = "uvloop", marker = "sys_platform != 'win32'", specifier = ">=0.24.0" },
 ]

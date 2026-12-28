@@ -237,6 +237,22 @@ class Events:
         found = self._events.find(query).sort([("at", -1), ("_id", -1)]).limit(limit)
         return [event async for event in found]
 
+    async def unread(self, marks: Sequence[tuple[ObjectId, datetime]]) -> dict[ObjectId, int]:
+        """Per doorbell, how many alerts (rings and motion; not recordings)
+        arrived after the person's mark: Node's newEventCountsByDevice, one
+        aggregate for all their doorbells. Doorbells with none aren't there."""
+        if not marks:
+            return {}
+        ranks = [RANK[kind] for kind in ALERT_KINDS]
+        branches = [
+            {"device": device, "receivedAt": {"$gt": mark}, "kindRank": {"$in": ranks}}
+            for device, mark in marks
+        ]
+        rows = await self._events.aggregate(
+            [{"$match": {"$or": branches}}, {"$group": {"_id": "$device", "count": {"$sum": 1}}}]
+        )
+        return {row["_id"]: row["count"] async for row in rows}
+
     async def find(self, device: ObjectId, event_id: str) -> Document | None:
         return await self._events.find_one({"device": device, "eventId": event_id})
 

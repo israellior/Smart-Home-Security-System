@@ -1,13 +1,14 @@
-"""The doorbells (`devices`) and who belongs to each (`memberships`), as far
-as the modules that moved before Doorbells need them: which doorbell a
-request is about, whether the caller belongs to it, which doorbell is
-calling, its faces' revision, and its software and presence (what it may
-be asked to do).
+"""The doorbells (`devices`) and who belongs to each (`memberships`):
+Repositories (GoF) over the two collections, so the rest of the module asks
+for doorbells and memberships and only this file knows they are documents.
+When the data moves to PostgreSQL, this is what changes.
 
-Read as Node's models have them (models/Device.js, models/Membership.js),
-since Node writes them until Doorbells moves.
+Written and read exactly as Node's models have them (models/Device.js,
+models/Membership.js), field for field and in Mongoose's order, since Node
+still reads them all and writes them too (its doorbells' messages, deleting).
 """
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
@@ -16,8 +17,61 @@ from bson import ObjectId
 from pymongo import ReturnDocument
 from pymongo.asynchronous.database import AsyncDatabase
 
-from porchlight.shared.database import now
+from porchlight.shared.database import ensure_index, now
 from porchlight.shared.resources import Document
+
+DEFAULTS: dict[str, object] = {
+    "name": "Front Door",
+    "location": "",
+    "sensitivity": "standard",
+    "connected": False,
+    "presence": None,
+    "credentialHash": None,
+    "provisionedAt": None,
+    "iotCertificateId": None,
+    "iotCertificateIssuedAt": None,
+    "video": None,
+    "lastContactAt": None,
+    "claimCodeHash": None,
+    "claimedAt": None,
+    "firmware": None,
+    "setupSsid": None,
+    "autoUpdate": True,
+    "timeZone": None,
+    "update": None,
+    "failedVersion": None,
+    "motionAlertedAt": None,
+    "facesRevision": 0,
+    "faces": None,
+}
+"""A doorbell's fields with a default, in the model's order: what a new one
+is written with, and what Mongoose fills in when it reads one without them.
+shareCode and deviceId have none: they are there only once set."""
+
+PART_DEFAULTS: dict[str, dict[str, object]] = {
+    "presence": {"version": None},
+    "firmware": {"version": None, "updater": False, "wifi": False, "kvsCall": False, "reportedAt": None},
+    "update": {"fromVersion": None, "error": None, "progress": None, "finishedAt": None},
+    "faces": {"model": None, "revision": None, "reportedAt": None},
+}
+"""The defaults inside the parts that have them, filled in the same way."""
+
+NOTIFICATIONS: dict[str, bool] = {"notifMotion": True, "notifRing": True, "notifDaily": False}
+"""A person's notification settings on a doorbell, with their defaults."""
+
+
+def as_read(document: Document) -> Document:
+    """A doorbell's document as Mongoose reads it: the defaults of the fields
+    it lacks (first, as Mongoose puts them), then what's stored, each part
+    with its own missing defaults after what it has."""
+    read: Document = {key: value for key, value in DEFAULTS.items() if key not in document}
+    for key, value in document.items():
+        defaults = PART_DEFAULTS.get(key)
+        if defaults is not None and isinstance(value, dict):
+            part = cast(Document, value)
+            value = {**part, **{name: default for name, default in defaults.items() if name not in part}}
+        read[key] = value
+    return read
 
 
 @dataclass(frozen=True)
@@ -151,6 +205,87 @@ class Doorbells:
     def __init__(self, db: AsyncDatabase[Document]) -> None:
         self._devices = db["devices"]
 
+    async def prepare(self) -> None:
+        """Node's indexes, with Mongoose's names and options: a doorbell's name
+        on the hardware, its share code and its claim code's hash are each
+        unique where they're set."""
+        for field in ("deviceId", "shareCode", "claimCodeHash"):
+            await ensure_index(
+                self._devices,
+                [(field, 1)],
+                name=f"{field}_1",
+                unique=True,
+                partialFilterExpression={field: {"$type": "string"}},
+            )
+
+    async def create(self, *, name: str, location: str) -> Document:
+        """A doorbell made in the app, with no hardware yet: Node's document,
+        every default written out, as Mongoose writes them."""
+        at = now()
+        document: Document = {
+            "_id": ObjectId(),
+            **DEFAULTS,
+            "name": name,
+            "location": location,
+            "createdAt": at,
+            "updatedAt": at,
+            "__v": 0,
+        }
+        await self._devices.insert_one(document)
+        return document
+
+    async def document(self, doorbell_id: ObjectId) -> Document | None:
+        """The whole document, as stored."""
+        return await self._devices.find_one({"_id": doorbell_id})
+
+    async def documents(self, doorbell_ids: Sequence[ObjectId]) -> dict[ObjectId, Document]:
+        """These doorbells' documents, by id; the ones that are gone aren't there."""
+        if not doorbell_ids:
+            return {}
+        found = self._devices.find({"_id": {"$in": list(doorbell_ids)}})
+        return {document["_id"]: document async for document in found}
+
+    async def with_share_code(self, code: str) -> Document | None:
+        return await self._devices.find_one({"shareCode": code})
+
+    async def with_claim_hash(self, claim_hash: str) -> Document | None:
+        return await self._devices.find_one({"claimCodeHash": claim_hash})
+
+    async def change(self, doorbell_id: ObjectId, fields: Mapping[str, object]) -> Document | None:
+        """Sets these fields, and updatedAt with them, as Node's save() writes
+        the ones that changed. The doorbell after, or None if it's gone. A
+        share code already taken raises DuplicateKeyError."""
+        return await self._devices.find_one_and_update(
+            {"_id": doorbell_id},
+            {"$set": {**fields, "updatedAt": now()}},
+            return_document=ReturnDocument.AFTER,
+        )
+
+    async def drop_share_code(self, doorbell_id: ObjectId) -> Document | None:
+        """No share code any more (Node's $unset), so nobody new can join with one."""
+        return await self._devices.find_one_and_update(
+            {"_id": doorbell_id},
+            {"$unset": {"shareCode": ""}, "$set": {"updatedAt": now()}},
+            return_document=ReturnDocument.AFTER,
+        )
+
+    async def claim(self, doorbell_id: ObjectId) -> Document | None:
+        """Marks the doorbell claimed, if nobody has yet: the check and the
+        write are one, so of two people claiming at once only one gets it.
+        The doorbell after, or None for the one who didn't."""
+        at = now()
+        return await self._devices.find_one_and_update(
+            {"_id": doorbell_id, "claimedAt": None},
+            {"$set": {"claimedAt": at, "updatedAt": at}},
+            return_document=ReturnDocument.AFTER,
+        )
+
+    async def unclaim(self, doorbell_id: ObjectId) -> None:
+        """Undoes a claim whose owner couldn't be written, so the code still works."""
+        await self._devices.update_one(
+            {"_id": doorbell_id}, {"$set": {"claimedAt": None, "updatedAt": now()}}
+        )
+
     async def find(self, doorbell_id: ObjectId) -> Doorbell | None:
         found = await self._devices.find_one({"_id": doorbell_id}, _FIELDS)
         return _doorbell(found) if found else None
@@ -196,6 +331,69 @@ class Memberships:
 
     def __init__(self, db: AsyncDatabase[Document]) -> None:
         self._memberships = db["memberships"]
+
+    async def prepare(self) -> None:
+        """Node's indexes, with Mongoose's names and options. Someone is on a
+        doorbell once, and a doorbell has one owner at most: enforced by the
+        database, so two people claiming at once can't both become it."""
+        memberships = self._memberships
+        await ensure_index(memberships, [("device", 1)], name="device_1")
+        await ensure_index(memberships, [("user", 1)], name="user_1")
+        await ensure_index(memberships, [("device", 1), ("user", 1)], name="device_1_user_1", unique=True)
+        await ensure_index(
+            memberships,
+            [("device", 1), ("role", 1)],
+            name="device_1_role_1",
+            unique=True,
+            partialFilterExpression={"role": "owner"},
+        )
+
+    async def get(self, doorbell_id: ObjectId, user_id: ObjectId) -> Document | None:
+        """This person's membership of this doorbell, the whole document."""
+        return await self._memberships.find_one({"device": doorbell_id, "user": user_id})
+
+    async def of_person(self, user_id: ObjectId) -> list[Document]:
+        """Everything this person is on, in the order they joined."""
+        found = self._memberships.find({"user": user_id}).sort([("createdAt", 1), ("_id", 1)])
+        return [document async for document in found]
+
+    async def of_doorbell(self, doorbell_id: ObjectId) -> list[Document]:
+        """Everyone on this doorbell, in the order they joined."""
+        found = self._memberships.find({"device": doorbell_id}).sort([("createdAt", 1), ("_id", 1)])
+        return [document async for document in found]
+
+    async def add(self, doorbell_id: ObjectId, user_id: ObjectId, role: str) -> Document:
+        """Puts someone on a doorbell, as Node's Membership.create writes it.
+        Raises DuplicateKeyError if they're on it already, or if it's an owner
+        for a doorbell that has one."""
+        at = now()
+        document: Document = {
+            "_id": ObjectId(),
+            "device": doorbell_id,
+            "user": user_id,
+            "role": role,
+            **NOTIFICATIONS,
+            "lastSeenAt": None,
+            "createdAt": at,
+            "updatedAt": at,
+            "__v": 0,
+        }
+        await self._memberships.insert_one(document)
+        return document
+
+    async def has_owner(self, doorbell_id: ObjectId) -> bool:
+        return (
+            await self._memberships.find_one({"device": doorbell_id, "role": "owner"}, {"_id": 1}) is not None
+        )
+
+    async def change(self, membership_id: ObjectId, fields: Mapping[str, object]) -> Document | None:
+        """Sets these fields (the notification settings, the seen mark) and
+        updatedAt, as Node's save(). The membership after, or None if it's gone."""
+        return await self._memberships.find_one_and_update(
+            {"_id": membership_id},
+            {"$set": {**fields, "updatedAt": now()}},
+            return_document=ReturnDocument.AFTER,
+        )
 
     async def role(self, doorbell_id: ObjectId, user_id: ObjectId) -> str | None:
         """Their role ("owner" or "member"), or None for someone who doesn't belong to it."""

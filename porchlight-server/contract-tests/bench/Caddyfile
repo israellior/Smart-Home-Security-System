@@ -59,6 +59,25 @@
 		reverse_proxy host.docker.internal:8000
 	}
 
+	# The app's main screen (Doorbells, module 6): the Python server. The
+	# list, adding, claiming, joining, a doorbell's details and settings, a
+	# person's notification settings and seen mark, the share code and the
+	# members list. A doorbell's own path takes GET and PATCH only: deleting
+	# a doorbell stays with Node, as does removing someone (both reach its
+	# live connections), the doorbell's /self and /iot-certificate, and the
+	# live view.
+	@doorbells path_regexp ^/api/devices(/?|/(claim|join)/?|/[^/]+/(preferences|seen|share-code|members)/?)$
+	handle @doorbells {
+		reverse_proxy host.docker.internal:8000
+	}
+	@doorbell {
+		path_regexp ^/api/devices/[^/]+/?$
+		method GET PATCH
+	}
+	handle @doorbell {
+		reverse_proxy host.docker.internal:8000
+	}
+
 	# Everything else, the browsers' and doorbells' sockets included: Node.
 	handle {
 		reverse_proxy host.docker.internal:4400
