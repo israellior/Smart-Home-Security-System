@@ -5,8 +5,10 @@ hourly clean-up of what nobody saved.
 
 Still in Node: the doorbells' alerts that arrive through IoT Core (the inbox
 reader stores them, with the same rules as ingest here, and pushes them),
-recordings made from the live view (they need the recording turn, which
-moves with Live view), and the unread counts on the doorbell list.
+and recordings made from the live view (they need the recording turn,
+which moves with Live view). The unread counts on the doorbell list are
+counted here (`unread_counts`) and shown by Doorbells, which can't import
+this module (this one imports it), so api.py hands the counter over.
 
 Live news goes to the browsers through Redis (shared/redis.py): Node holds
 their sockets and passes it on. Other modules use only what this file
@@ -14,11 +16,17 @@ exports. The package's other files are private (named _like_this.py), and
 `lint-imports` checks that.
 """
 
+from collections.abc import Sequence
+from datetime import datetime
+
+from bson import ObjectId
+from pymongo.asynchronous.database import AsyncDatabase
+
 from porchlight.events._clips import Clips
 from porchlight.events._events import Events
 from porchlight.events._retention import EVERY, FIRST_AFTER, sweep_if_ours
 from porchlight.events._routes import made_bucket, router
-from porchlight.shared.resources import Resources
+from porchlight.shared.resources import Document, Resources
 
 
 async def start(r: Resources) -> None:
@@ -33,4 +41,12 @@ async def start(r: Resources) -> None:
     )
 
 
-__all__ = ["router", "start"]
+async def unread_counts(
+    db: AsyncDatabase[Document], marks: Sequence[tuple[ObjectId, datetime]]
+) -> dict[ObjectId, int]:
+    """Per doorbell, the alerts that came after the person's mark (each
+    doorbell with its own mark). Doorbells with none aren't there."""
+    return await Events(db).unread(marks)
+
+
+__all__ = ["router", "start", "unread_counts"]

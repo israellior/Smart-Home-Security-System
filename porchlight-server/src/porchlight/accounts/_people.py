@@ -39,6 +39,15 @@ class Person:
 _FOR_AUTH = {"_id": 1, "signedOutAt": 1}
 
 
+@dataclass(frozen=True)
+class Contact:
+    """How a person is shown to the others on a doorbell. None for one an
+    old account lacks."""
+
+    name: str | None
+    email: str | None
+
+
 def _person(document: Document) -> Person:
     return Person(id=document["_id"], signed_out_at=document.get("signedOutAt"))
 
@@ -77,6 +86,16 @@ class People:
         """What they're called, or None if they have no name or aren't there."""
         found = await self._users.find_one({"_id": user_id}, {"name": 1})
         return found.get("name") if found else None
+
+    async def contacts(self, user_ids: Sequence[ObjectId]) -> dict[ObjectId, Contact]:
+        """These people's names and emails, by id; the ones who are gone aren't there."""
+        if not user_ids:
+            return {}
+        found = self._users.find({"_id": {"$in": list(user_ids)}}, {"name": 1, "email": 1})
+        return {
+            document["_id"]: Contact(name=document.get("name"), email=document.get("email"))
+            async for document in found
+        }
 
     async def existing(self, user_ids: Sequence[ObjectId]) -> set[ObjectId]:
         """Which of these people are still here."""

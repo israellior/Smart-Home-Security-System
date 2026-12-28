@@ -67,3 +67,8 @@ class RateLimits:
                 return Verdict(allowed=True, retry_after=timedelta(0))
             return Verdict(allowed=False, retry_after=counter["resetAt"] - at)
         raise RuntimeError(f"Could not count {name}: three races in a row")
+
+    async def forget(self, name: str, key: str) -> None:
+        """Starts `name` by `key` again from nothing, as Node's forget does:
+        an attempt that worked forgives the misses before it."""
+        await self._counters.delete_one({"_id": f"{name}:{key}"})

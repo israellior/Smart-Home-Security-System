@@ -18,7 +18,7 @@ from fastapi import Depends, Header, HTTPException
 from porchlight.accounts import SignedIn
 from porchlight.doorbells._doorbells import Doorbell, Doorbells, Memberships
 from porchlight.shared.database import now
-from porchlight.shared.resources import Resources, resources
+from porchlight.shared.resources import Document, Resources, resources
 
 log = logging.getLogger(__name__)
 
@@ -46,13 +46,17 @@ class Member:
     """"owner" or "member"."""
 
 
+def _doorbell_id(device: str) -> ObjectId:
+    if not ObjectId.is_valid(device):
+        raise HTTPException(status_code=404, detail=NOT_FOUND)
+    return ObjectId(device)
+
+
 async def member(device: str, caller: SignedIn, r: Annotated[Resources, Depends(resources)]) -> Member:
     """The doorbell in the path, if the caller belongs to it. The same 404 for
     an id that can't be one, a doorbell that isn't there and one that isn't
     theirs, so nobody can find out which doorbells exist."""
-    if not ObjectId.is_valid(device):
-        raise HTTPException(status_code=404, detail=NOT_FOUND)
-    doorbell_id = ObjectId(device)
+    doorbell_id = _doorbell_id(device)
     role = await Memberships(r.db).role(doorbell_id, caller.user_id)
     if role is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND)
@@ -136,3 +140,49 @@ OwnerOf = Annotated[Member, Depends(owner)]
 
 CallingDoorbell = Annotated[Doorbell, Depends(calling_doorbell)]
 """For a route the doorbell calls: `doorbell: CallingDoorbell`."""
+
+
+@dataclass(frozen=True)
+class Belonging:
+    """One of a doorbell's people calling about it, with both whole documents,
+    for the routes that show the doorbell or change it (the same two reads as
+    `member`, without leaving fields out)."""
+
+    device: Document
+    membership: Document
+    user_id: ObjectId
+
+    @property
+    def doorbell_id(self) -> ObjectId:
+        return self.device["_id"]
+
+    @property
+    def is_owner(self) -> bool:
+        return self.membership.get("role", "member") == "owner"
+
+
+async def belonging(device: str, caller: SignedIn, r: Annotated[Resources, Depends(resources)]) -> Belonging:
+    """As `member`: the same checks, in the same order, with the same 404."""
+    doorbell_id = _doorbell_id(device)
+    membership = await Memberships(r.db).get(doorbell_id, caller.user_id)
+    if membership is None:
+        raise HTTPException(status_code=404, detail=NOT_FOUND)
+    document = await Doorbells(r.db).document(doorbell_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail=NOT_FOUND)
+    return Belonging(device=document, membership=membership, user_id=caller.user_id)
+
+
+BelongsTo = Annotated[Belonging, Depends(belonging)]
+"""For a route that shows or changes the doorbell: `caller: BelongsTo`."""
+
+
+async def owning(caller: BelongsTo) -> Belonging:
+    """As `owner`, for the routes that take BelongsTo."""
+    if not caller.is_owner:
+        raise HTTPException(status_code=403, detail=ONLY_OWNER)
+    return caller
+
+
+OwnsIt = Annotated[Belonging, Depends(owning)]
+"""For a route only the owner may use that shows the doorbell: `caller: OwnsIt`."""

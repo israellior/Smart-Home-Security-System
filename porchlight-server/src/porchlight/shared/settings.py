@@ -110,6 +110,11 @@ class Settings(BaseSettings):
     role (shared/redis.py, AwsPass) as REDIS_URL's user, which then has no
     password. Unset on the bench, whose Redis takes anyone."""
 
+    claim_code_pepper: SecretStr | None = None
+    """The key claim codes are hashed with, Node's own (the same parameter), so
+    a code printed on hardware Node set up still matches. Under 16 characters
+    claiming answers 503, as in Node."""
+
     @property
     def storage_configured(self) -> bool:
         return self.storage_bucket is not None and (self.aws_region or self.storage_endpoint) is not None

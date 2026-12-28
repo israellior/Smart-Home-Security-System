@@ -30,6 +30,9 @@ locals {
     # The storage user's key (iam.tf), Node's, for the faces' two-hour
     # photo links only: everything else signs with the task role.
     "STORAGE_ACCESS_KEY_ID", "STORAGE_SECRET_ACCESS_KEY",
+    # The key claim codes are hashed with, Node's: a code printed on
+    # hardware must match whichever server checks it.
+    "CLAIM_CODE_PEPPER",
   ]
   server_test_hdr = "X-Porchlight-Server"
 }
@@ -539,6 +542,86 @@ resource "aws_lb_listener_rule" "command_routes" {
         weight = 100 - var.commands_to_python_percent
       }
       # As AWS stores it when off, so the plan stays clean.
+      stickiness {
+        enabled  = false
+        duration = 1
+      }
+    }
+  }
+}
+
+# The app's main screen, the sixth module (step 4, module 6): the list,
+# adding, claiming, joining, a doorbell's details and settings, a
+# person's notification settings and seen mark, the share code and the
+# members list. Regular expressions, because `*` can't tell these paths
+# from the ones staying with Node: /api/devices/* also covers the
+# doorbell's own /self and /iot-certificate and the live view. Each one
+# allows a slash at the end, as both servers do.
+resource "aws_lb_listener_rule" "doorbell_routes" {
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 70
+
+  condition {
+    path_pattern {
+      regex_values = [
+        "^/api/devices/?$",
+        "^/api/devices/(claim|join)/?$",
+        "^/api/devices/[^/]+/(preferences|seen|share-code|members)/?$",
+      ]
+    }
+  }
+
+  action {
+    type = "forward"
+    forward {
+      target_group {
+        arn    = aws_lb_target_group.server.arn
+        weight = var.doorbells_to_python_percent
+      }
+      target_group {
+        arn    = aws_lb_target_group.node.arn
+        weight = 100 - var.doorbells_to_python_percent
+      }
+      # As AWS stores it when off, so the plan stays clean.
+      stickiness {
+        enabled  = false
+        duration = 1
+      }
+    }
+  }
+}
+
+# A doorbell's own path: its details (GET) and settings (PATCH). Not
+# DELETE: deleting a doorbell stays with Node, which tells the doorbell,
+# retires its certificate and forgets its live calls. Nor OPTIONS: Node
+# answers the browser's preflight for the path, as both allow the same.
+resource "aws_lb_listener_rule" "doorbell_details" {
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 71
+
+  condition {
+    path_pattern {
+      regex_values = ["^/api/devices/[^/]+/?$"]
+    }
+  }
+
+  condition {
+    http_request_method {
+      values = ["GET", "PATCH"]
+    }
+  }
+
+  action {
+    type = "forward"
+    forward {
+      target_group {
+        arn    = aws_lb_target_group.server.arn
+        weight = var.doorbells_to_python_percent
+      }
+      target_group {
+        arn    = aws_lb_target_group.node.arn
+        weight = 100 - var.doorbells_to_python_percent
+      }
       stickiness {
         enabled  = false
         duration = 1

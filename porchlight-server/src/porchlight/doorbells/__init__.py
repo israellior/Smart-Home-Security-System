@@ -14,18 +14,24 @@ Moves from Node one part at a time in step 4. Moved so far:
 - Wi-Fi (module 5, 2026-12-28): asking the doorbell what networks it sees,
   and to move to one (_wifi.py). What it answers stays in Node's inbox
   reader, as for the faces. With it, a doorbell's software and presence
-  as Updates reads them for Update now.
+  as Updates reads them for Update now;
+- the app's main screen (module 6, 2026-12-28): the list with what's new,
+  adding, claiming, joining, details and settings, notification settings,
+  the seen mark, the share code and the members list (_doorbell_routes.py).
+  Deleting a doorbell and removing someone stay in Node for now: both reach
+  its live connections.
 
 Other modules use only what this file exports. The package's other files
 are private (named _like_this.py), and `lint-imports` checks that.
 """
 
 from bson import ObjectId
-from fastapi import APIRouter
+from fastapi import APIRouter, FastAPI
 from pymongo.asynchronous.database import AsyncDatabase
 
-from porchlight.doorbells import _face_routes, _wifi
+from porchlight.doorbells import _doorbell_routes, _face_routes, _wifi
 from porchlight.doorbells._access import CallingDoorbell, Member, MemberOf, OwnerOf
+from porchlight.doorbells._doorbell_routes import UnreadCounts
 from porchlight.doorbells._doorbells import (
     SOFTWARE_FIELDS,
     Doorbell,
@@ -43,13 +49,22 @@ LARGER_BODIES = {PHOTO_PATH: MAX_PHOTO_BYTES}
 """Routes that take more than the usual 100 KB body: a face's photo, 200 KiB."""
 
 router = APIRouter()
+router.include_router(_doorbell_routes.router)
 router.include_router(_face_routes.router)
 router.include_router(_wifi.router)
 
 
+def use_unread_counts(app: FastAPI, counter: UnreadCounts) -> None:
+    """How the doorbell list counts what's new on each doorbell: Events'
+    counter, handed over by api.py (this module can't import Events)."""
+    app.state.unread_counts = counter
+
+
 async def start(r: Resources) -> None:
-    """Run once when the api starts: the people's index, as Node makes it, and
-    the photos' bucket client, so no request waits for it to be made."""
+    """Run once when the api starts: the indexes, as Node makes them, and the
+    photos' bucket client, so no request waits for it to be made."""
+    await Doorbells(r.db).prepare()
+    await Memberships(r.db).prepare()
     await People(r.db).prepare()
     made_photos(r)
 
@@ -75,9 +90,11 @@ __all__ = [
     "MemberOf",
     "OwnerOf",
     "Software",
+    "UnreadCounts",
     "people_wanting",
     "router",
     "software",
     "software_of",
     "start",
+    "use_unread_counts",
 ]

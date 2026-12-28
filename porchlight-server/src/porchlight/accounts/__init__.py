@@ -15,7 +15,7 @@ from bson import ObjectId
 from fastapi import APIRouter
 from pymongo.asynchronous.database import AsyncDatabase
 
-from porchlight.accounts._people import People
+from porchlight.accounts._people import Contact, People
 from porchlight.accounts._signin import Caller, SignedIn, current_user
 from porchlight.shared.resources import Document
 
@@ -33,4 +33,10 @@ async def still_here(db: AsyncDatabase[Document], user_ids: Sequence[ObjectId]) 
     return await People(db).existing(user_ids)
 
 
-__all__ = ["Caller", "SignedIn", "current_user", "name_of", "router", "still_here"]
+async def contacts(db: AsyncDatabase[Document], user_ids: Sequence[ObjectId]) -> dict[ObjectId, Contact]:
+    """These people's names and emails, as a doorbell's members list shows
+    them. People who are gone aren't there."""
+    return await People(db).contacts(user_ids)
+
+
+__all__ = ["Caller", "Contact", "SignedIn", "contacts", "current_user", "name_of", "router", "still_here"]
