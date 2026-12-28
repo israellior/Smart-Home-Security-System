@@ -118,11 +118,12 @@ variable "events_to_python_percent" {
 variable "faces_to_python_percent" {
   description = "The share of faces requests (0-100) the load balancer sends to the Python server; the rest go to Node."
   type        = number
-  # Step 4, module 4: 0 while the Python server is tried through the
-  # test header, then 100. Either server may take any one request (the
+  # Step 4, module 4: 0 while the Python server was tried through the
+  # test header (2026-12-28: the same 401s as Node on all seven faces
+  # routes), then 100. Either server may take any one request (the
   # contract tests run them mixed). 0 is the way back while Node still
   # has the routes (server.tf, face_routes).
-  default = 0
+  default = 100
 
   validation {
     condition     = var.faces_to_python_percent >= 0 && var.faces_to_python_percent <= 100 && floor(var.faces_to_python_percent) == var.faces_to_python_percent
