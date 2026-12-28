@@ -3,7 +3,8 @@ clips/), their software bundles (releases/) and the faces' photos (faces/).
 
 The S3 client is made here, the way Node's config/storage.js makes its own,
 so every module signs and asks the same way. Each module keeps its own part
-of the bucket behind its own Adapter, with a client of its own.
+of the bucket behind its own Adapter, with a client of its own. The task
+role signs, except a link that must last hours (signs_with_key).
 """
 
 import asyncio
@@ -20,19 +21,30 @@ if TYPE_CHECKING:
     from types_boto3_s3 import S3Client
 
 
-def s3_client(settings: Settings) -> S3Client | None:
+def signs_with_key(settings: Settings, *, lasting: bool = False) -> bool:
+    """Whether a client signs with the storage user's key rather than the
+    task role: always for a stand-in (it knows no role), and in AWS only for
+    a `lasting` client, whose links must outlive the role's credentials.
+    Never without a key."""
+    has_key = settings.storage_access_key_id is not None
+    return has_key and (settings.storage_endpoint is not None or lasting)
+
+
+def s3_client(settings: Settings, *, lasting: bool = False) -> S3Client | None:
     """A client for the configured bucket; None without one. Signs with the
-    task role on ECS (the SDK finds it), or with the key pair given for a
-    stand-in such as the bench's S3Mock."""
+    task role on ECS (the SDK finds it), or with the storage user's key: for a
+    stand-in such as the bench's S3Mock, and for a `lasting` client (see
+    signs_with_key and Settings.storage_access_key_id)."""
     if not settings.storage_configured:
         return None
-    secret = settings.storage_secret_access_key
+    with_key = signs_with_key(settings, lasting=lasting)
+    secret = settings.storage_secret_access_key if with_key else None
     # Stubs are installed for S3 alone, so the other services' overloads are unknown.
     return boto3.client(  # pyright: ignore[reportUnknownMemberType]
         "s3",
         region_name=settings.aws_region or "us-east-1",
         endpoint_url=settings.storage_endpoint,
-        aws_access_key_id=settings.storage_access_key_id,
+        aws_access_key_id=settings.storage_access_key_id if with_key else None,
         aws_secret_access_key=secret.get_secret_value() if secret else None,
         config=Config(
             signature_version="s3v4",

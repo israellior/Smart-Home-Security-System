@@ -11,7 +11,7 @@ each route to whichever server owns it. The doorbell doesn't change.
 | this folder | the server: one codebase and one image, which runs as the **api** (HTTP, and in time the browsers' socket) or the **worker** (in time the doorbells' inbox and the update tick) |
 | [`contract-tests`](contract-tests/README.md) | black-box tests of the API, run against Node alone or against both servers behind a router, as production will be during the move |
 
-Three modules have moved, or are moving:
+Four modules have moved, or are moving:
 
 - **Notifications** (`/api/push/*`): the browsers' push subscriptions and
   the test notification.
@@ -25,6 +25,12 @@ Three modules have moved, or are moving:
   alert pushed to whoever wants it and the hourly clean-up of what nobody
   saved. Still with Node: the alerts that arrive through IoT Core,
   recordings from the live view, and the unread counts.
+- **Faces** (`/api/devices/{id}/faces...`): the people a doorbell knows,
+  their names and photos. Each change raises the doorbell's faces revision,
+  tells the screens, and sends the new list to the doorbell through IoT
+  Core when it is online, one person per message. Still with Node: the list
+  a doorbell gets after its hello, the doorbell's verdict on each photo,
+  and the visitor names in Node's alerts.
 
 Under them is what every module will share:
 
@@ -71,7 +77,9 @@ setting (see `src/porchlight/shared/settings.py`). The api needs
 | `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID` (both or neither) | no token is accepted: every route that needs a sign-in answers 401 |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (both or neither), `VAPID_SUBJECT` | push answers 503, "not configured". A key pair that doesn't match stops the api at startup |
 | `RELEASE_TOKEN` | publishing answers 503, "not configured" |
-| `STORAGE_BUCKET`, with `AWS_REGION` or `STORAGE_ENDPOINT` (a stand-in such as the bench's S3Mock) | registering a release, the clip upload and playback answer 503. `STORAGE_ACCESS_KEY_ID` and `STORAGE_SECRET_ACCESS_KEY` (both or neither) sign for a stand-in; without them the SDK finds its own, the task role on ECS |
+| `STORAGE_BUCKET`, with `AWS_REGION` or `STORAGE_ENDPOINT` (a stand-in such as the bench's S3Mock) | registering a release, the clip upload, playback and adding a face photo answer 503 |
+| `STORAGE_ACCESS_KEY_ID` and `STORAGE_SECRET_ACCESS_KEY` (both or neither) | everything is signed with what the SDK finds, the task role on ECS, whose passes can run out before a face photo link's two hours are up (a warning at startup says so). With the key, a stand-in signs everything with it; in AWS it signs only the face photo links, and releases and clips keep the task role |
+| `IOT_DATA_ENDPOINT` (the account's IoT Core data address), with `IOT_DATA_CA_BUNDLE` for a stand-in's certificate | a change to the faces can't reach the doorbell until its next hello (each try is logged) |
 | `REDIS_URL` (`rediss://` for TLS) | live news reaches nobody, and every copy runs the hourly clean-up (harmless, but wasted work with more than one). A Redis that can't be reached never fails a request |
 | `REDIS_IAM_CACHE` (the ElastiCache cache's name), with `REDIS_URL` naming a user and no password (`rediss://porchlight-server@<address>:6379`) and `AWS_REGION` | Redis is signed in to without a password, as on the bench. Set without those, it stops the api at startup |
 | `CLIENT_ORIGIN` | CORS allows `http://localhost:5173` |
@@ -184,8 +192,9 @@ A module that has moved gets a rule of its own. Notifications' routes,
 (Terraform), and to Node otherwise. Node keeps those routes until the move
 is trusted: setting the share to 0 and applying is the way back, in
 seconds. Updates' catalogue, `/api/releases` and `/api/releases/*`, works
-the same way with `releases_to_python_percent`, which is 0 or 100. Events'
-routes get a rule of their own when they go out.
+the same way with `releases_to_python_percent`, which is 0 or 100, as do
+Events' routes with `events_to_python_percent` and Faces' with
+`faces_to_python_percent`.
 
 - **Releases** are `.github/workflows/deploy-server.yml`, on every push to
   `main` that touches this folder (not the contract tests). It builds the
@@ -195,9 +204,11 @@ routes get a rule of their own when they go out.
   Everything else in the task definition is Terraform's, and goes out with
   the next release (or "Run workflow").
 - **Settings** come from the task definition: plain values from Terraform,
-  and `MONGODB_URI`, the VAPID pair and `RELEASE_TOKEN` from Node's own SSM
-  parameters. The task role may sign uploads to, and read, the bucket's
-  `releases/` and nothing else in it.
+  and `MONGODB_URI`, the VAPID pair, `RELEASE_TOKEN` and the storage key
+  from Node's own SSM parameters. In the bucket, the task role may sign
+  uploads to and read `releases/`, and read, write and delete `pending/`,
+  `clips/` and `faces/`, and nothing else in it. In IoT Core it may publish
+  only the faces list, to `porchlight/*/down/faces-sync`.
 - **Logs** go to the `/porchlight/prod` log group, streams `server/...`,
   one JSON line per request with its request id. The ALB's trace id is
   used when there is one, so a request can be followed from the ALB's logs.

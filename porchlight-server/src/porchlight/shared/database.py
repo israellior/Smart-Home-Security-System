@@ -48,6 +48,15 @@ _JS_WHITESPACE = "".join(
 )
 
 
+def js_single_spaced(text: str) -> str:
+    """`text.trim().replace(/\\s+/g, " ")`: trimmed, and every run of
+    JavaScript's whitespace (the set js_trim uses) made one space."""
+    return _JS_WHITESPACE_RUN.sub(" ", js_trim(text))
+
+
+_JS_WHITESPACE_RUN = re.compile(f"[{re.escape(_JS_WHITESPACE)}]+")
+
+
 def js_length(text: str) -> int:
     """A string's length as JavaScript counts it: in UTF-16 units, so an emoji is 2."""
     return len(text.encode("utf-16-le")) // 2

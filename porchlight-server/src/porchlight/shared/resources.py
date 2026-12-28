@@ -1,6 +1,7 @@
 """What lives as long as the app does: the database connection, the HTTP
-client for calls out, Redis (live news and leases), the background work, and
-the objects the modules build once on top of them.
+client for calls out, Redis (live news and leases), the link to the
+doorbells, the background work, and the objects the modules build once on
+top of them.
 
 The api opens them when it starts (its lifespan) and closes them when it
 stops. Routes reach them through FastAPI dependencies, which tests can
@@ -20,6 +21,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 
 from porchlight.shared import redis
 from porchlight.shared.background import Background
+from porchlight.shared.doorbell_link import DoorbellLink, iot_core_link
 from porchlight.shared.redis import Leases, News, NoNews, RedisNews
 from porchlight.shared.settings import Settings
 
@@ -33,6 +35,8 @@ class Resources:
     http: httpx2.AsyncClient
     news: News
     """Live news for the browsers' sockets (redis.py)."""
+    link: DoorbellLink
+    """What the server says to a doorbell (doorbell_link.py)."""
     leases: Leases
     background: Background
     _made: dict[Callable[..., Any], Any] = field(default_factory=dict[Callable[..., Any], Any])
@@ -55,8 +59,10 @@ async def open_resources(
     *,
     http_transport: httpx2.AsyncBaseTransport | None = None,
     news: News | None = None,
+    link: DoorbellLink | None = None,
 ) -> AsyncGenerator[Resources]:
-    """`http_transport` and `news` stand in for the network and Redis, for tests."""
+    """`http_transport`, `news` and `link` stand in for the network, Redis and
+    IoT Core, for tests."""
     # tz_aware: dates come back in UTC with their zone, so they compare with
     # datetime.now(UTC). Connecting waits for the first query, so starting
     # without a reachable database is possible (and the health check works).
@@ -77,6 +83,8 @@ async def open_resources(
     )
     if news is None:
         news = RedisNews(shared) if shared is not None else NoNews()
+    if link is None:
+        link = iot_core_link(settings)
     background = Background()
     try:
         yield Resources(
@@ -84,6 +92,7 @@ async def open_resources(
             db=mongo.get_default_database(),
             http=http,
             news=news,
+            link=link,
             leases=Leases(shared),
             background=background,
         )

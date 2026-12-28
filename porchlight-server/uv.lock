@@ -447,7 +447,7 @@ dev = [
     { name = "pyright" },
     { name = "pytest" },
     { name = "ruff" },
-    { name = "types-boto3", extra = ["s3"] },
+    { name = "types-boto3", extra = ["iot-data", "s3"] },
 ]
 
 [package.metadata]
@@ -471,7 +471,7 @@ dev = [
     { name = "pyright", specifier = ">=1.1.414" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.8" },
-    { name = "types-boto3", extras = ["s3"], specifier = ">=1.44.23" },
+    { name = "types-boto3", extras = ["iot-data", "s3"], specifier = ">=1.44.23" },
 ]
 
 [[package]]
@@ -770,8 +770,20 @@ wheels = [
 ]
 
 [package.optional-dependencies]
+iot-data = [
+    { name = "types-boto3-iot-data" },
+]
 s3 = [
     { name = "types-boto3-s3" },
+]
+
+[[package]]
+name = "types-boto3-iot-data"
+version = "1.44.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/32/02/7d1d3d82d1559f6f9645fae7e9224f85927e44e74ba8214b6aa6058122e4/types_boto3_iot_data-1.44.0.tar.gz", hash = "sha256:02846191c405b53fcff6b7ecdd8cf327f198cf591035a6fdda3c4250176fe4de", size = 17949, upload-time = "2026-11-10T22:46:03.052Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/50/23/536582d2cb75f8ceda844cf0ed5cb42197cf83a07b588612bcf1a3f953c2/types_boto3_iot_data-1.44.0-py3-none-any.whl", hash = "sha256:4fdf9e39ad8243d0fad20e7563f953f3d1463fb449d92c65d44d7e794c1ac8c5", size = 23706, upload-time = "2026-11-10T22:46:01.304Z" },
 ]
 
 [[package]]

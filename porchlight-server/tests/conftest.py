@@ -21,12 +21,15 @@ from pymongo import MongoClient
 from pymongo.database import Database
 from pymongo.errors import PyMongoError
 
+from porchlight.doorbells._face_routes import photos as photo_bucket
 from porchlight.events._routes import bucket as clip_bucket
 from tests.helpers import (
     FakeNetwork,
     HeardNews,
     KeyPair,
     MemoryBucket,
+    MemoryPhotoBucket,
+    RecordingLink,
     SignedInAs,
     new_key_pair,
     running,
@@ -36,6 +39,22 @@ from tests.helpers import (
 MONGODB = os.environ.get("PORCHLIGHT_TEST_MONGODB_URI", "mongodb://127.0.0.1:27117")
 REQUIRE_MONGODB = os.environ.get("PORCHLIGHT_TEST_REQUIRE_MONGODB") == "1"
 """CI sets this, so a broken database fails the run instead of skipping half of it."""
+
+
+ROLE_KEY_ID = "ASIAROLEEXAMPLE"
+"""The stand-in task role's key, so a test can tell what signed a link."""
+
+
+@pytest.fixture(autouse=True)
+def stand_in_role(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Credentials standing in for the task role, which signs in AWS (shared/
+    storage.py), and never anyone's real ones: no profile, no files."""
+    for name in ("AWS_PROFILE", "AWS_SESSION_TOKEN", "AWS_CA_BUNDLE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", ROLE_KEY_ID)
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "wJalrXUtnFEMI/K7MDENG+bPxRfiCYROLEKEY")
+    monkeypatch.setenv("AWS_CONFIG_FILE", os.devnull)
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", os.devnull)
 
 
 @pytest.fixture(scope="session")
@@ -119,4 +138,30 @@ def events_api(
     )
     with running(app_settings, network, signed_in, news=news) as client:
         cast(FastAPI, client.app).dependency_overrides[clip_bucket] = lambda: bucket
+        yield client
+
+
+@pytest.fixture
+def photos() -> MemoryPhotoBucket:
+    return MemoryPhotoBucket()
+
+
+@pytest.fixture
+def link() -> RecordingLink:
+    return RecordingLink()
+
+
+@pytest.fixture
+def faces_api(
+    mongodb_uri: str,
+    network: FakeNetwork,
+    signed_in: SignedInAs,
+    news: HeardNews,
+    photos: MemoryPhotoBucket,
+    link: RecordingLink,
+) -> Iterator[TestClient]:
+    """The api with live news heard in memory, the photos in memory, and what
+    it tells the doorbells recorded."""
+    with running(settings(mongodb_uri), network, signed_in, news=news, link=link) as client:
+        cast(FastAPI, client.app).dependency_overrides[photo_bucket] = lambda: photos
         yield client

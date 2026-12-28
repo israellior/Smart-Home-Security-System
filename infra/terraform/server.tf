@@ -19,13 +19,18 @@
 # except the ALB.
 
 locals {
-  server_name     = "porchlight-server"
-  server_cluster  = "porchlight"
-  server_port     = 8000
-  account_id      = data.aws_caller_identity.current.account_id
-  server_svc_arn  = "arn:aws:ecs:${var.region}:${local.account_id}:service/${local.server_cluster}/${local.server_name}"
-  app_param_arn   = "arn:aws:ssm:${var.region}:${local.account_id}:parameter${local.param_prefix}/app"
-  server_secrets  = ["MONGODB_URI", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "RELEASE_TOKEN"]
+  server_name    = "porchlight-server"
+  server_cluster = "porchlight"
+  server_port    = 8000
+  account_id     = data.aws_caller_identity.current.account_id
+  server_svc_arn = "arn:aws:ecs:${var.region}:${local.account_id}:service/${local.server_cluster}/${local.server_name}"
+  app_param_arn  = "arn:aws:ssm:${var.region}:${local.account_id}:parameter${local.param_prefix}/app"
+  server_secrets = [
+    "MONGODB_URI", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "RELEASE_TOKEN",
+    # The storage user's key (iam.tf), Node's, for the faces' two-hour
+    # photo links only: everything else signs with the task role.
+    "STORAGE_ACCESS_KEY_ID", "STORAGE_SECRET_ACCESS_KEY",
+  ]
   server_test_hdr = "X-Porchlight-Server"
 }
 
@@ -194,7 +199,7 @@ resource "aws_iam_role_policy" "server_task_bundles" {
 # to playback and the hourly clean-up. A clip is uploaded under pending/
 # and copied to clips/ when the doorbell confirms it (a copy reads one and
 # writes the other); links are signed for 15 minutes, as the catalogue's.
-# Not releases/, and not the faces' photos (faces/), which stay with Node.
+# Not releases/, and not the faces' photos (faces/, below).
 # A missing clip is a 404 through the bundles' ListBucket above.
 resource "aws_iam_role_policy" "server_task_clips" {
   name = "event-clips"
@@ -207,6 +212,39 @@ resource "aws_iam_role_policy" "server_task_clips" {
       Action   = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]
       Resource = ["${aws_s3_bucket.storage.arn}/pending/*", "${aws_s3_bucket.storage.arn}/clips/*"]
     }]
+  })
+}
+
+# The faces (step 4, module 4): the people a doorbell knows. Their
+# photos are written and deleted under faces/ with this role; the
+# two-hour links the doorbell downloads them by are signed with the
+# storage user's key (its two secrets above), since a link dies with
+# the credentials that signed it and this role's are temporary.
+# GetObject still, so a photo's size and a link signed here without
+# the key work. And the list itself goes to the doorbell through IoT
+# Core's publish API: on its faces-sync topic only. A command gets its
+# topic here when the module that sends it moves.
+resource "aws_iam_role_policy" "server_task_faces" {
+  name = "doorbell-faces"
+  role = aws_iam_role.server_task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "Photos"
+        Effect   = "Allow"
+        Action   = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]
+        Resource = "${aws_s3_bucket.storage.arn}/faces/*"
+      },
+      {
+        # Down topics only, as Node's: the server can never publish on a
+        # doorbell's up topics and pass for one.
+        Sid      = "SendTheList"
+        Effect   = "Allow"
+        Action   = "iot:Publish"
+        Resource = "${local.iot_arn}:topic/porchlight/*/down/faces-sync"
+      }
+    ]
   })
 }
 
@@ -417,6 +455,39 @@ resource "aws_lb_listener_rule" "event_routes" {
   }
 }
 
+# The faces, the fourth module (step 4, module 4): the people a doorbell
+# knows and their photos. The doorbell's side of it (its hello, its
+# verdicts) comes through the inbox, which Node reads.
+resource "aws_lb_listener_rule" "face_routes" {
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 50
+
+  condition {
+    path_pattern {
+      values = ["/api/devices/*/faces", "/api/devices/*/faces/*"]
+    }
+  }
+
+  action {
+    type = "forward"
+    forward {
+      target_group {
+        arn    = aws_lb_target_group.server.arn
+        weight = var.faces_to_python_percent
+      }
+      target_group {
+        arn    = aws_lb_target_group.node.arn
+        weight = 100 - var.faces_to_python_percent
+      }
+      # As AWS stores it when off, so the plan stays clean.
+      stickiness {
+        enabled  = false
+        duration = 1
+      }
+    }
+  }
+}
+
 # ---------------------------------------------------------------------
 # The service
 # ---------------------------------------------------------------------
@@ -477,6 +548,9 @@ resource "aws_ecs_task_definition" "server" {
       # role: no password in the address, or anywhere.
       { name = "REDIS_URL", value = "rediss://${aws_elasticache_user.server.user_name}@${local.redis_url}" },
       { name = "REDIS_IAM_CACHE", value = aws_elasticache_serverless_cache.main.name },
+      # IoT Core's data endpoint, through which the server tells a
+      # doorbell things (the faces' list): the one Node reads from SSM.
+      { name = "IOT_DATA_ENDPOINT", value = data.aws_iot_endpoint.data.endpoint_address },
     ]
 
     # The Node API's own parameters, the same values: one database URI

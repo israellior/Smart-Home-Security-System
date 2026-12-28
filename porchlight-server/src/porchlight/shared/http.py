@@ -4,7 +4,8 @@
 - The security headers that Caddy adds in front of Node today. A load
   balancer adds none, so the server adds them itself.
 - CORS: the app's origin may call the API, as Node's cors() allows.
-- A limit on the size of a request's body, as Node's express.json() has.
+- A limit on the size of a request's body, as Node's express.json() has,
+  and a larger one where a route takes more (a face's photo).
 - Paths matched as Express matches them: one slash at the end is allowed.
 - A log line for every request, with an id (logs.py).
 
@@ -14,6 +15,8 @@ the body limit answers 413) or passes it on to the next.
 """
 
 import logging
+import re
+from collections.abc import Mapping
 from typing import cast
 
 from fastapi import FastAPI, Request
@@ -45,8 +48,12 @@ UNEXPECTED = "Something went wrong on the server"
 TOO_LARGE = "That request is too large"
 
 
-def install(app: FastAPI, *, client_origin: str, max_body_bytes: int) -> None:
-    """Gives the app the shared error shape, headers, CORS, body limit and request log."""
+def install(
+    app: FastAPI, *, client_origin: str, max_body_bytes: int, larger_bodies: Mapping[str, int] | None = None
+) -> None:
+    """Gives the app the shared error shape, headers, CORS, body limit and
+    request log. `larger_bodies` maps a path (a regular expression matched
+    whole, a slash at the end allowed) to its own limit."""
     app.add_exception_handler(HTTPException, _http_error)
     app.add_exception_handler(RequestValidationError, _invalid_request)
 
@@ -54,7 +61,11 @@ def install(app: FastAPI, *, client_origin: str, max_body_bytes: int) -> None:
     # log, CORS, the security headers, the 500 catcher, the body limit and
     # the path's last slash, and then reaches the route.
     app.add_middleware(_ExpressPaths)
-    app.add_middleware(_BodyLimit, max_bytes=max_body_bytes)
+    app.add_middleware(
+        _BodyLimit,
+        max_bytes=max_body_bytes,
+        larger=[(re.compile(f"{path}/?"), limit) for path, limit in (larger_bodies or {}).items()],
+    )
     app.add_middleware(_UnexpectedErrors)
     app.add_middleware(_SecurityHeaders)
     app.add_middleware(
@@ -173,17 +184,25 @@ class _BodyLimit:
     balancer limits a body's size, so without this a client could send
     gigabytes."""
 
-    def __init__(self, app: ASGIApp, *, max_bytes: int) -> None:
+    def __init__(
+        self, app: ASGIApp, *, max_bytes: int, larger: list[tuple[re.Pattern[str], int]] | None = None
+    ) -> None:
         self.app = app
         self.max_bytes = max_bytes
+        self.larger = larger or []
+
+    def limit_for(self, path: str) -> int:
+        """The route's own limit, if it has one; the general one otherwise."""
+        return next((limit for pattern, limit in self.larger if pattern.fullmatch(path)), self.max_bytes)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
 
+        max_bytes = self.limit_for(scope.get("path", ""))
         declared = dict(scope["headers"]).get(b"content-length")
-        if declared is not None and declared.isdigit() and int(declared) > self.max_bytes:
+        if declared is not None and declared.isdigit() and int(declared) > max_bytes:
             await JSONResponse({"error": TOO_LARGE}, status_code=413)(scope, receive, send)
             return
 
@@ -194,7 +213,7 @@ class _BodyLimit:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.max_bytes:
+                if received > max_bytes:
                     raise FastApiHTTPException(status_code=413, detail=TOO_LARGE)
             return message
 
