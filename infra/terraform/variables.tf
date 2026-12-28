@@ -164,6 +164,20 @@ variable "doorbells_to_python_percent" {
   }
 }
 
+variable "accounts_to_python_percent" {
+  description = "The share of the account requests, deleting a doorbell and removing a member (0-100) the load balancer sends to the Python server; the rest go to Node."
+  type        = number
+  # Step 4, module 7: 0 while the Python server is tried through the test
+  # header. 0 is the way back while Node still has the routes (server.tf,
+  # removal_routes and account_routes).
+  default = 0
+
+  validation {
+    condition     = var.accounts_to_python_percent >= 0 && var.accounts_to_python_percent <= 100 && floor(var.accounts_to_python_percent) == var.accounts_to_python_percent
+    error_message = "A whole number from 0 to 100."
+  }
+}
+
 variable "releases_to_python_percent" {
   description = "The share of /api/releases requests (0 or 100) the load balancer sends to the Python server; the rest go to Node."
   type        = number

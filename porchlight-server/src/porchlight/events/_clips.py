@@ -91,6 +91,14 @@ class Clips:
         found = self._clips.find({"device": device, "eventId": {"$in": list(event_ids)}}, {"eventId": 1})
         return [clip["eventId"] async for clip in found]
 
+    async def all_of(self, device: ObjectId) -> list[str]:
+        """Every clip this doorbell has, whatever its state (its purge)."""
+        found = self._clips.find({"device": device}, {"eventId": 1})
+        return [clip["eventId"] async for clip in found if isinstance(clip.get("eventId"), str)]
+
+    async def delete_all(self, device: ObjectId) -> None:
+        await self._clips.delete_many({"device": device})
+
     async def delete(self, device: ObjectId, event_ids: Sequence[str]) -> None:
         await self._clips.delete_many({"device": device, "eventId": {"$in": list(event_ids)}})
 

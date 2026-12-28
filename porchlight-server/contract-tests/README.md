@@ -13,9 +13,10 @@ run them:
   `/api/clips/*`, a doorbell's faces (`/api/devices/{id}/faces...`), the
   doorbell commands (`/api/devices/{id}/update` and `.../wifi...`) and the
   app's main screen (`/api/devices`, claim, join, a doorbell's details and
-  settings, `/preferences`, `/seen`, `/share-code`, `/members`) go to
-  Python, and everything else to Node, deleting a doorbell and removing
-  someone from it included.
+  settings, `/preferences`, `/seen`, `/share-code`, `/members`), deleting a
+  doorbell, removing someone and the account (`/api/auth/me`,
+  `/api/auth/sign-out-everywhere`) go to Python, and everything else to
+  Node, the sockets included.
 
 A module moves only when the whole suite passes against the pair.
 
@@ -111,8 +112,14 @@ Everything runs on your machine, with no AWS account and no secrets:
   `bench/python.env` plus `bench/cognito.env`. It shares the bench's Mongo
   with Node, as the two servers share DocumentDB in production, and Redis
   and S3Mock too. Its doorbell link points at the fake IoT Core, as Node's
-  does, so a change to the faces reaches the test doorbell. Push is off
-  because the keys are missing, the same as on Node.
+  does, so a change to the faces reaches the test doorbell. IoT Core's
+  control plane (retiring a deleted doorbell's certificates) points at the
+  same dead address as Node's, and KVS is off, as on Node. Push is off
+  because the keys are missing, the same as on Node. Its Cognito calls
+  (signing out everywhere, deleting an account) reach the test pool, signed
+  with the `cognito.env` profile through the AWS CLI
+  (`COGNITO_ADMIN_VIA_CLI`), as the tests' own admin calls are: the tests
+  check that a deleted person is gone there.
 - **the router** (`caddy:2.11.9-alpine`) on `127.0.0.1:4500`, which stands
   in for the load balancer. It sends the routes of the modules that have
   moved to Python and everything else, including the sockets, to Node

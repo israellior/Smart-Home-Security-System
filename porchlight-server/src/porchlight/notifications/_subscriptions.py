@@ -79,6 +79,12 @@ class Subscriptions:
     async def delete(self, *, user: ObjectId, endpoint: str) -> None:
         await self._subscriptions.delete_one({"endpoint": endpoint, "user": user})
 
+    async def delete_all(self, user: ObjectId) -> None:
+        """Every browser this person subscribed: signing out everywhere, or
+        the account deleted. Each would go on showing their alerts without
+        ever presenting a token."""
+        await self._subscriptions.delete_many({"user": user})
+
     async def find(self, *, user: ObjectId, endpoint: str) -> Subscription | None:
         found = await self._subscriptions.find_one({"endpoint": endpoint, "user": user})
         return _subscription(found) if found else None

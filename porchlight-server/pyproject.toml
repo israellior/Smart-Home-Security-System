@@ -59,6 +59,8 @@ containers = ["porchlight"]
 layers = [
     "__main__",
     "api | worker",
+    # Above the modules: what reaches into several of them at once (removals).
+    "removals",
     "accounts : doorbells : events : liveview : notifications : updates",
     "shared",
 ]
@@ -81,5 +83,5 @@ dev = [
     "pyright>=1.1.414",
     "pytest>=9.2.0",
     "ruff>=0.17.8",
-    "types-boto3[iot-data,s3]>=1.44.23",
+    "types-boto3[cognito-idp,iot,iot-data,kinesisvideo,s3]>=1.44.23",
 ]

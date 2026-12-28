@@ -59,6 +59,10 @@ COMMANDS: dict[str, Rule] = {
     # offline instead, and a scan or a move a minute late is no use.
     "wifi-scan": Rule(when_offline=False, expiry=timedelta(seconds=60)),
     "wifi-join": Rule(when_offline=False, expiry=timedelta(seconds=60)),
+    # A doorbell deleted: the one permanent refusal. Held for one that is
+    # away, for as long as its session lasts, so it learns when it's back
+    # and shows the fault pattern instead of calling a server that refuses it.
+    "removed": Rule(when_offline=True, expiry=None),
 }
 
 

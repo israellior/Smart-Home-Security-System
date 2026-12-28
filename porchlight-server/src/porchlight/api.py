@@ -13,15 +13,15 @@ import httpx2
 import uvicorn
 from fastapi import FastAPI
 
-from porchlight import accounts, doorbells, events, liveview, notifications, updates
+from porchlight import accounts, doorbells, events, liveview, notifications, removals, updates
 from porchlight.shared import http, logs
 from porchlight.shared.doorbell_link import DoorbellLink
 from porchlight.shared.limits import RateLimits
-from porchlight.shared.redis import News
+from porchlight.shared.redis import News, Orders
 from porchlight.shared.resources import open_resources
 from porchlight.shared.settings import Settings, get_settings
 
-MODULES = (accounts, doorbells, events, liveview, notifications, updates)
+MODULES = (accounts, doorbells, events, liveview, notifications, removals, updates)
 
 
 def create_app(
@@ -29,17 +29,20 @@ def create_app(
     *,
     http_transport: httpx2.AsyncBaseTransport | None = None,
     news: News | None = None,
+    orders: Orders | None = None,
     link: DoorbellLink | None = None,
 ) -> FastAPI:
-    """`http_transport` stands in for the network on calls out, `news` for
-    Redis, and `link` for IoT Core, for tests."""
+    """`http_transport` stands in for the network on calls out, `news` and
+    `orders` for Redis, and `link` for IoT Core, for tests."""
     settings = settings or get_settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         # Making the index waits for the database, so the port opens only
         # once it's reachable, as with Node.
-        async with open_resources(settings, http_transport=http_transport, news=news, link=link) as resources:
+        async with open_resources(
+            settings, http_transport=http_transport, news=news, orders=orders, link=link
+        ) as resources:
             await RateLimits(resources.db).prepare()
             await notifications.start(resources)
             await updates.start(resources)

@@ -290,6 +290,16 @@ class Doorbells:
         found = await self._devices.find_one({"_id": doorbell_id}, _FIELDS)
         return _doorbell(found) if found else None
 
+    async def several(self, doorbell_ids: Sequence[ObjectId]) -> list[Doorbell]:
+        """These doorbells; the ones that are gone aren't there."""
+        if not doorbell_ids:
+            return []
+        found = self._devices.find({"_id": {"$in": list(doorbell_ids)}}, _FIELDS).sort("_id", 1)
+        return [_doorbell(document) async for document in found]
+
+    async def delete(self, doorbell_id: ObjectId) -> None:
+        await self._devices.delete_one({"_id": doorbell_id})
+
     async def by_device_id(self, device_id: str) -> Credentialed | None:
         found = await self._devices.find_one(
             {"deviceId": device_id}, {**_FIELDS, "credentialHash": 1, "lastContactAt": 1}
@@ -394,6 +404,22 @@ class Memberships:
             {"$set": {**fields, "updatedAt": now()}},
             return_document=ReturnDocument.AFTER,
         )
+
+    async def owned_by(self, user_id: ObjectId) -> list[ObjectId]:
+        """The doorbells this person owns."""
+        found = self._memberships.find({"user": user_id, "role": "owner"}, {"device": 1}).sort("_id", 1)
+        return [document["device"] async for document in found if "device" in document]
+
+    async def remove(self, membership_id: ObjectId) -> None:
+        await self._memberships.delete_one({"_id": membership_id})
+
+    async def remove_person(self, user_id: ObjectId) -> None:
+        """This person, from every doorbell they're on."""
+        await self._memberships.delete_many({"user": user_id})
+
+    async def remove_doorbell(self, doorbell_id: ObjectId) -> None:
+        """Everyone, from this doorbell."""
+        await self._memberships.delete_many({"device": doorbell_id})
 
     async def role(self, doorbell_id: ObjectId, user_id: ObjectId) -> str | None:
         """Their role ("owner" or "member"), or None for someone who doesn't belong to it."""

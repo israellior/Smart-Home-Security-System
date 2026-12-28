@@ -22,7 +22,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Protocol
 
 from porchlight.shared.settings import Settings
-from porchlight.shared.storage import s3_client, signs_with_key
+from porchlight.shared.storage import DELETES_AT_ONCE, s3_client, signs_with_key
 
 if TYPE_CHECKING:
     from types_boto3_s3 import S3Client
@@ -32,8 +32,6 @@ log = logging.getLogger(__name__)
 FACE_TYPE = "image/jpeg"
 
 LINK = timedelta(hours=2)
-
-DELETES_AT_ONCE = 16
 
 
 def face_key(device_id: str, person_id: str, photo_id: str) -> str:

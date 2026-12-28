@@ -17,9 +17,11 @@ Moves from Node one part at a time in step 4. Moved so far:
   as Updates reads them for Update now;
 - the app's main screen (module 6, 2026-12-28): the list with what's new,
   adding, claiming, joining, details and settings, notification settings,
-  the seen mark, the share code and the members list (_doorbell_routes.py).
-  Deleting a doorbell and removing someone stay in Node for now: both reach
-  its live connections.
+  the seen mark, the share code and the members list (_doorbell_routes.py);
+- removing someone, and leaving (module 7, 2026-12-28); and this module's
+  part of deleting a doorbell (_purge.py: its people and their photos, its
+  memberships and itself, telling it, and retiring its IoT identity:
+  _certificates.py). The removals package runs the whole purge.
 
 Other modules use only what this file exports. The package's other files
 are private (named _like_this.py), and `lint-imports` checks that.
@@ -31,6 +33,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 
 from porchlight.doorbells import _doorbell_routes, _face_routes, _wifi
 from porchlight.doorbells._access import CallingDoorbell, Member, MemberOf, OwnerOf
+from porchlight.doorbells._certificates import Identities, identities
 from porchlight.doorbells._doorbell_routes import UnreadCounts
 from porchlight.doorbells._doorbells import (
     SOFTWARE_FIELDS,
@@ -41,8 +44,18 @@ from porchlight.doorbells._doorbells import (
     software_of,
 )
 from porchlight.doorbells._face_routes import PHOTO_PATH, made_photos
+from porchlight.doorbells._face_routes import photos as photo_bucket
 from porchlight.doorbells._faces import MAX_PHOTO_BYTES
 from porchlight.doorbells._people import People
+from porchlight.doorbells._photos import PhotoBucket
+from porchlight.doorbells._purge import (
+    forget_doorbell,
+    forget_faces,
+    leave_everything,
+    owned_by,
+    retire_identity,
+    tell_removed,
+)
 from porchlight.shared.resources import Document, Resources
 
 LARGER_BODIES = {PHOTO_PATH: MAX_PHOTO_BYTES}
@@ -86,15 +99,25 @@ __all__ = [
     "SOFTWARE_FIELDS",
     "CallingDoorbell",
     "Doorbell",
+    "Identities",
     "Member",
     "MemberOf",
     "OwnerOf",
+    "PhotoBucket",
     "Software",
     "UnreadCounts",
+    "forget_doorbell",
+    "forget_faces",
+    "identities",
+    "leave_everything",
+    "owned_by",
     "people_wanting",
+    "photo_bucket",
+    "retire_identity",
     "router",
     "software",
     "software_of",
     "start",
+    "tell_removed",
     "use_unread_counts",
 ]

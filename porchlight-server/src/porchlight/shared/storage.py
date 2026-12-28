@@ -20,6 +20,16 @@ from porchlight.shared.settings import Settings
 if TYPE_CHECKING:
     from types_boto3_s3 import S3Client
 
+DELETES_AT_ONCE = 16
+"""How many DeleteObject calls a module sends at once when it clears a
+doorbell's clips or a person's photos: one call per key, as Node does,
+since the batch call needs a checksum header."""
+
+POOL = 2 * DELETES_AT_ONCE
+"""Connections a client keeps open: a batch of deletes and the requests
+beside it. Past the pool, urllib3 opens a connection for each extra call
+and throws it away after, logging that it did."""
+
 
 def signs_with_key(settings: Settings, *, lasting: bool = False) -> bool:
     """Whether a client signs with the storage user's key rather than the
@@ -59,6 +69,7 @@ def s3_client(settings: Settings, *, lasting: bool = False) -> S3Client | None:
             connect_timeout=5,
             read_timeout=10,
             retries={"mode": "standard", "max_attempts": 3},
+            max_pool_connections=POOL,
         ),
     )
 

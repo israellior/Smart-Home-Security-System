@@ -255,7 +255,7 @@ resource "aws_iam_role_policy" "server_task_faces" {
 # and scanning for and joining a network, each on its own down topic and
 # no other. The update's two-hour download link is signed with the
 # storage user's key, which may read releases/ already; nothing in the
-# bucket is added here.
+# bucket is added here. And telling it it was deleted (module 7).
 resource "aws_iam_role_policy" "server_task_commands" {
   name = "doorbell-commands"
   role = aws_iam_role.server_task.id
@@ -266,10 +266,63 @@ resource "aws_iam_role_policy" "server_task_commands" {
       Effect = "Allow"
       Action = "iot:Publish"
       Resource = [
-        for command in ["update", "wifi-scan", "wifi-join"] :
+        for command in ["update", "wifi-scan", "wifi-join", "removed"] :
         "${local.iot_arn}:topic/porchlight/*/down/${command}"
       ]
     }]
+  })
+}
+
+# Deleting a doorbell and an account (step 4, module 7), as Node does it
+# (iam.tf), and no more than that part of Node's grants: retiring the
+# doorbell's certificates and deleting its thing, deleting its KVS
+# channel and stream, and ending or deleting a person's Cognito
+# identities. Its clips and photos go with the grants above.
+resource "aws_iam_role_policy" "server_task_removals" {
+  name = "removals"
+  role = aws_iam_role.server_task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        # Doorbells' things and certificates only, and the one policy they
+        # get. Nothing that makes or attaches: that stays with Node.
+        Sid    = "RetireDoorbellIdentities"
+        Effect = "Allow"
+        Action = [
+          "iot:ListThingPrincipals", "iot:DetachThingPrincipal", "iot:DeleteThing",
+          "iot:UpdateCertificate", "iot:DeleteCertificate",
+          "iot:ListAttachedPolicies", "iot:DetachPolicy"
+        ]
+        Resource = [
+          "${local.iot_arn}:thing/*",
+          "${local.iot_arn}:cert/*",
+          aws_iot_policy.doorbell.arn
+        ]
+      },
+      {
+        # Only porchlight-*, the names the doorbells' channels and streams
+        # are given. Unlinking the stream first, as AWS requires.
+        Sid    = "DeleteDoorbellVideo"
+        Effect = "Allow"
+        Action = [
+          "kinesisvideo:DescribeSignalingChannel", "kinesisvideo:UpdateMediaStorageConfiguration",
+          "kinesisvideo:DeleteSignalingChannel",
+          "kinesisvideo:DescribeStream", "kinesisvideo:DeleteStream"
+        ]
+        Resource = [
+          "${local.kvs_arn}:channel/porchlight-*/*",
+          "${local.kvs_arn}:stream/porchlight-*/*"
+        ]
+      },
+      {
+        # "Sign out everywhere" and deleting an account.
+        Sid      = "EndUserSessions"
+        Effect   = "Allow"
+        Action   = ["cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminDeleteUser"]
+        Resource = aws_cognito_user_pool.users.arn
+      }
+    ]
   })
 }
 
@@ -591,10 +644,9 @@ resource "aws_lb_listener_rule" "doorbell_routes" {
   }
 }
 
-# A doorbell's own path: its details (GET) and settings (PATCH). Not
-# DELETE: deleting a doorbell stays with Node, which tells the doorbell,
-# retires its certificate and forgets its live calls. Nor OPTIONS: Node
-# answers the browser's preflight for the path, as both allow the same.
+# A doorbell's own path: its details (GET) and settings (PATCH). DELETE
+# is module 7's rule, below. Not OPTIONS: Node answers the browser's
+# preflight for the path, as both allow the same.
 resource "aws_lb_listener_rule" "doorbell_details" {
   listener_arn = aws_lb_listener.https.arn
   priority     = 71
@@ -621,6 +673,79 @@ resource "aws_lb_listener_rule" "doorbell_details" {
       target_group {
         arn    = aws_lb_target_group.node.arn
         weight = 100 - var.doorbells_to_python_percent
+      }
+      stickiness {
+        enabled  = false
+        duration = 1
+      }
+    }
+  }
+}
+
+# Deleting a doorbell and removing someone from one (step 4, module 7):
+# DELETE only, on a doorbell's own path and on a member's. The Python
+# server asks Node, over Redis, to close the live connections Node still
+# holds. OPTIONS stays with Node, as for rule 71.
+resource "aws_lb_listener_rule" "removal_routes" {
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 72
+
+  condition {
+    path_pattern {
+      regex_values = [
+        "^/api/devices/[^/]+/?$",
+        "^/api/devices/[^/]+/members/[^/]+/?$",
+      ]
+    }
+  }
+
+  condition {
+    http_request_method {
+      values = ["DELETE"]
+    }
+  }
+
+  action {
+    type = "forward"
+    forward {
+      target_group {
+        arn    = aws_lb_target_group.server.arn
+        weight = var.accounts_to_python_percent
+      }
+      target_group {
+        arn    = aws_lb_target_group.node.arn
+        weight = 100 - var.accounts_to_python_percent
+      }
+      stickiness {
+        enabled  = false
+        duration = 1
+      }
+    }
+  }
+}
+
+# The account (module 7): who you are, your name, signing out everywhere
+# and deleting the account. Every method: the paths are only these.
+resource "aws_lb_listener_rule" "account_routes" {
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 80
+
+  condition {
+    path_pattern {
+      regex_values = ["^/api/auth/(me|sign-out-everywhere)/?$"]
+    }
+  }
+
+  action {
+    type = "forward"
+    forward {
+      target_group {
+        arn    = aws_lb_target_group.server.arn
+        weight = var.accounts_to_python_percent
+      }
+      target_group {
+        arn    = aws_lb_target_group.node.arn
+        weight = 100 - var.accounts_to_python_percent
       }
       stickiness {
         enabled  = false
@@ -693,6 +818,10 @@ resource "aws_ecs_task_definition" "server" {
       # IoT Core's data endpoint, through which the server tells a
       # doorbell things (the faces' list): the one Node reads from SSM.
       { name = "IOT_DATA_ENDPOINT", value = data.aws_iot_endpoint.data.endpoint_address },
+      # Live video's two settings, as Node's (config.tf): with both, deleting
+      # a doorbell deletes its KVS channel and stream too.
+      { name = "VIDEO_CREDENTIALS_ENDPOINT", value = data.aws_iot_endpoint.credentials.endpoint_address },
+      { name = "VIDEO_ROLE_ALIAS", value = aws_iot_role_alias.doorbell_video.alias },
     ]
 
     # The Node API's own parameters, the same values: one database URI

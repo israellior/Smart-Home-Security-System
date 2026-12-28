@@ -190,6 +190,18 @@ export async function disconnectHardware(device, reason = 'Device removed') {
 }
 
 /**
+ * A doorbell the Python server deleted (its purge, as purgeDevice's): what
+ * this process still holds for it goes. Its live calls end without anyone
+ * being told - there is no doorbell left to tell, and the viewers' pictures
+ * stop with its KVS channel - and its last signal strength is dropped, as
+ * disconnectHardware drops it. The doorbell itself was sent `removed`.
+ */
+export function forgetDoorbell(deviceKey) {
+  sessions.forget(deviceKey);
+  links.delete(deviceKey);
+}
+
+/**
  * Someone removed from a doorbell: their sockets on it close, and their
  * viewer sessions end, now. 4002, the code a browser does not reconnect on -
  * its next hello would be refused anyway. A KVS picture they already have

@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Protocol
 from botocore.exceptions import BotoCoreError, ClientError
 
 from porchlight.shared.settings import Settings
-from porchlight.shared.storage import js_component, object_size, s3_client
+from porchlight.shared.storage import DELETES_AT_ONCE, js_component, object_size, s3_client
 
 if TYPE_CHECKING:
     from types_boto3_s3 import S3Client
@@ -36,8 +36,6 @@ it has to upload the clip again."""
 
 PLAYBACK = timedelta(minutes=15)
 """Long enough to start a clip and seek around in it."""
-
-DELETES_AT_ONCE = 16
 
 
 @dataclass(frozen=True)
