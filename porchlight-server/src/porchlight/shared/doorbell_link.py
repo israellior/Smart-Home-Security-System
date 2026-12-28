@@ -52,6 +52,13 @@ COMMANDS: dict[str, Rule] = {
     # Not to a doorbell that is away: it asks again itself when it's back,
     # on its hello (Node answers that, until the doorbells' messages move).
     "faces-sync": Rule(when_offline=False, expiry=timedelta(minutes=10)),
+    # Only offered to a doorbell that is online (Update now, and Node's
+    # 3 a.m. tick), and one offered at 3 a.m. must not arrive at breakfast.
+    "update": Rule(when_offline=False, expiry=timedelta(minutes=10)),
+    # Not to a doorbell that is away: the person waiting is told it's
+    # offline instead, and a scan or a move a minute late is no use.
+    "wifi-scan": Rule(when_offline=False, expiry=timedelta(seconds=60)),
+    "wifi-join": Rule(when_offline=False, expiry=timedelta(seconds=60)),
 }
 
 

@@ -110,7 +110,7 @@ def test_a_command_without_a_rule_is_a_mistake_not_a_delivery() -> None:
     link, _ = stubbed()
 
     with pytest.raises(ValueError, match="No delivery rule"):
-        asyncio.run(link.send("porch-1", {"type": "wifi-join", "psk": "secret"}, online=True))
+        asyncio.run(link.send("porch-1", {"type": "call-end"}, online=True))
     with pytest.raises(ValueError, match="No delivery rule"):
         asyncio.run(NoLink().send("porch-1", {"type": "made-up"}, online=True))
 
@@ -194,3 +194,87 @@ def test_without_the_key_photo_links_are_signed_by_the_role_with_a_warning(
 
     assert signer_of(asyncio.run(bucket.link("faces/k.jpg"))) == ROLE_KEY_ID
     assert "may stop working before their two hours" in caplog.text
+
+
+# The doorbell commands (module 5)
+
+
+@pytest.mark.parametrize(
+    ("message", "expiry"),
+    [
+        (
+            {"type": "update", "version": "r28", "url": "https://b.example/r28", "bytes": 9, "sha256": "ab"},
+            600,
+        ),
+        ({"type": "wifi-scan"}, 60),
+        ({"type": "wifi-join", "id": "m1", "ssid": "Cafe", "psk": "correct horse"}, 60),
+    ],
+    ids=["update", "wifi-scan", "wifi-join"],
+)
+def test_a_command_goes_whole_on_its_own_topic_with_nodes_expiry(
+    message: dict[str, Any], expiry: int
+) -> None:
+    link, stub = stubbed()
+    stub.add_response(
+        "publish",
+        {},
+        {
+            "topic": f"porchlight/porch-1/down/{message['type']}",
+            "qos": 1,
+            "payload": json.dumps(message, separators=(",", ":")).encode(),
+            "messageExpiry": expiry,
+        },
+    )
+
+    with stub:
+        assert asyncio.run(link.send("porch-1", message, online=True)) == SENT
+    stub.assert_no_pending_responses()
+
+
+@pytest.mark.parametrize("kind", ["update", "wifi-scan", "wifi-join"])
+def test_no_command_goes_to_a_doorbell_that_is_away(kind: str) -> None:
+    link, stub = stubbed()
+
+    with stub:
+        assert asyncio.run(link.send("porch-1", {"type": kind}, online=False)) == OFFLINE
+    stub.assert_no_pending_responses()
+
+
+def test_a_refused_move_is_logged_without_the_password(caplog: pytest.LogCaptureFixture) -> None:
+    link, stub = stubbed()
+    stub.add_client_error("publish", service_error_code="ForbiddenException", http_status_code=403)
+
+    with stub, caplog.at_level(logging.DEBUG):
+        delivery = asyncio.run(
+            link.send(
+                "porch-1",
+                {"type": "wifi-join", "id": "m1", "ssid": "Cafe", "psk": "s3cret-pass"},
+                online=True,
+            )
+        )
+
+    assert delivery == FAILED
+    assert "Could not publish wifi-join to porch-1" in caplog.text
+    assert "s3cret-pass" not in caplog.text
+
+
+def test_an_update_download_link_is_signed_with_the_storage_key_for_two_hours() -> None:
+    bundles = s3_bundles(aws())
+    assert bundles is not None
+
+    url = asyncio.run(bundles.download_link("release-28"))
+
+    assert signer_of(url) == STORAGE_KEY_ID
+    assert parse_qs(urlsplit(url).query)["X-Amz-Expires"] == ["7200"]
+    assert urlsplit(url).path == "/releases/release-28.raucb"
+
+
+def test_without_the_key_download_links_are_signed_by_the_role_with_a_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        bundles = s3_bundles(settings(storage_bucket="b", aws_region="eu-west-1"))
+    assert bundles is not None
+
+    assert signer_of(asyncio.run(bundles.download_link("r28"))) == ROLE_KEY_ID
+    assert "Update download links are signed with the task role" in caplog.text

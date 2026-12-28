@@ -21,7 +21,7 @@ from pymongo import ReturnDocument
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import OperationFailure
 
-from porchlight.shared.database import DUPLICATE_KEY, ensure_index, js_date, js_time
+from porchlight.shared.database import DUPLICATE_KEY, ensure_index, js_date, js_json, js_time
 from porchlight.shared.resources import Document
 
 KINDS = ("motion", "ring", "live")
@@ -89,7 +89,7 @@ def as_json(event: Mapping[str, Any]) -> dict[str, Any]:
     shown: dict[str, Any] = {}
     for name, value in event.items():
         if name not in ("__v", "kindRank"):
-            kept = _minimized(_plain(value))
+            kept = _minimized(js_json(value))
             if kept is not _EMPTY:
                 shown[name] = kept
     # Fields Mongoose gives their defaults when a row from before them is read.
@@ -121,18 +121,6 @@ def _minimized(value: object, *, in_list: bool = False) -> object:
         return kept if kept or in_list else _EMPTY
     if isinstance(value, list):
         return [_minimized(item, in_list=True) for item in cast(list[object], value)]
-    return value
-
-
-def _plain(value: object) -> object:
-    if isinstance(value, ObjectId):
-        return str(value)
-    if isinstance(value, datetime):
-        return js_time(value)
-    if isinstance(value, dict):
-        return {str(key): _plain(inner) for key, inner in cast(dict[object, object], value).items()}
-    if isinstance(value, list):
-        return [_plain(inner) for inner in cast(list[object], value)]
     return value
 
 

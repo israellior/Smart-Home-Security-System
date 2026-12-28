@@ -10,7 +10,8 @@ run them:
   router sends each route to the server that owns it, using the same path
   rules as the load balancer in production. Today that means `/api/push/*`,
   `/api/releases`, a doorbell's events (`/api/devices/{id}/events...`),
-  `/api/clips/*` and a doorbell's faces (`/api/devices/{id}/faces...`) go to
+  `/api/clips/*`, a doorbell's faces (`/api/devices/{id}/faces...`) and the
+  doorbell commands (`/api/devices/{id}/update` and `.../wifi...`) go to
   Python, and everything else to Node.
 
 A module moves only when the whole suite passes against the pair.

@@ -50,6 +50,15 @@
 		reverse_proxy host.docker.internal:8000
 	}
 
+	# Asking the doorbell to do something (module 5): the Python server.
+	# Update now, and scanning for and joining a network. What the doorbell
+	# answers (its progress, the networks it sees, how the move goes) comes
+	# through the inbox, which Node reads.
+	@commands path_regexp ^/api/devices/[^/]+/(update|wifi)(/.*)?$
+	handle @commands {
+		reverse_proxy host.docker.internal:8000
+	}
+
 	# Everything else, the browsers' and doorbells' sockets included: Node.
 	handle {
 		reverse_proxy host.docker.internal:4400

@@ -11,15 +11,15 @@ each route to whichever server owns it. The doorbell doesn't change.
 | this folder | the server: one codebase and one image, which runs as the **api** (HTTP, and in time the browsers' socket) or the **worker** (in time the doorbells' inbox and the update tick) |
 | [`contract-tests`](contract-tests/README.md) | black-box tests of the API, run against Node alone or against both servers behind a router, as production will be during the move |
 
-Four modules have moved, or are moving:
+Five modules have moved, or are moving:
 
 - **Notifications** (`/api/push/*`): the browsers' push subscriptions and
   the test notification.
 - **Updates' catalogue** (`/api/releases`): the build machine publishing the
   doorbells' software, and the app reading the latest. Here, publishing an
   older version again rolls the fleet back to it, as the publish script has
-  always promised (Node's quirk 10). The rest of Updates, a doorbell's update
-  itself, stays with Node until the doorbells' inbox moves.
+  always promised (Node's quirk 10). Update now moved too (below); the rest
+  of a doorbell's update stays with Node until the doorbells' inbox moves.
 - **Events** (`/api/devices/{id}/events...`, `/api/clips/*`): the Activity
   list, saving, playback links, and the doorbell's clip upload, with the
   alert pushed to whoever wants it and the hourly clean-up of what nobody
@@ -31,6 +31,13 @@ Four modules have moved, or are moving:
   Core when it is online, one person per message. Still with Node: the list
   a doorbell gets after its hello, the doorbell's verdict on each photo,
   and the visitor names in Node's alerts.
+- **The doorbell commands** (`/api/devices/{id}/update`, `/api/devices/{id}/wifi`,
+  `/api/devices/{id}/wifi/scan`): Update now, and scanning for and joining a
+  network, sent to the doorbell through IoT Core. A Wi-Fi password passes
+  through to the doorbell and is never stored or logged. Still with Node:
+  what the doorbell answers (its progress, the networks it sees, how the
+  move goes) and the nightly update round. Both servers start updates, so
+  the start is claimed in the write, as Node claims it.
 
 Under them is what every module will share:
 
@@ -77,9 +84,9 @@ setting (see `src/porchlight/shared/settings.py`). The api needs
 | `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID` (both or neither) | no token is accepted: every route that needs a sign-in answers 401 |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (both or neither), `VAPID_SUBJECT` | push answers 503, "not configured". A key pair that doesn't match stops the api at startup |
 | `RELEASE_TOKEN` | publishing answers 503, "not configured" |
-| `STORAGE_BUCKET`, with `AWS_REGION` or `STORAGE_ENDPOINT` (a stand-in such as the bench's S3Mock) | registering a release, the clip upload, playback and adding a face photo answer 503 |
-| `STORAGE_ACCESS_KEY_ID` and `STORAGE_SECRET_ACCESS_KEY` (both or neither) | everything is signed with what the SDK finds, the task role on ECS, whose passes can run out before a face photo link's two hours are up (a warning at startup says so). With the key, a stand-in signs everything with it; in AWS it signs only the face photo links, and releases and clips keep the task role |
-| `IOT_DATA_ENDPOINT` (the account's IoT Core data address), with `IOT_DATA_CA_BUNDLE` for a stand-in's certificate | a change to the faces can't reach the doorbell until its next hello (each try is logged) |
+| `STORAGE_BUCKET`, with `AWS_REGION` or `STORAGE_ENDPOINT` (a stand-in such as the bench's S3Mock) | registering a release, the clip upload, playback, adding a face photo and Update now answer 503 |
+| `STORAGE_ACCESS_KEY_ID` and `STORAGE_SECRET_ACCESS_KEY` (both or neither) | everything is signed with what the SDK finds, the task role on ECS, whose passes can run out before a face photo link's two hours are up (a warning at startup says so). With the key, a stand-in signs everything with it; in AWS it signs only the two-hour links (face photos, update downloads), and the rest keeps the task role |
+| `IOT_DATA_ENDPOINT` (the account's IoT Core data address), with `IOT_DATA_CA_BUNDLE` for a stand-in's certificate | a change to the faces can't reach the doorbell until its next hello, and Update now and Wi-Fi answer that the doorbell is offline |
 | `REDIS_URL` (`rediss://` for TLS) | live news reaches nobody, and every copy runs the hourly clean-up (harmless, but wasted work with more than one). A Redis that can't be reached never fails a request |
 | `REDIS_IAM_CACHE` (the ElastiCache cache's name), with `REDIS_URL` naming a user and no password (`rediss://porchlight-server@<address>:6379`) and `AWS_REGION` | Redis is signed in to without a password, as on the bench. Set without those, it stops the api at startup |
 | `CLIENT_ORIGIN` | CORS allows `http://localhost:5173` |
@@ -193,8 +200,9 @@ A module that has moved gets a rule of its own. Notifications' routes,
 is trusted: setting the share to 0 and applying is the way back, in
 seconds. Updates' catalogue, `/api/releases` and `/api/releases/*`, works
 the same way with `releases_to_python_percent`, which is 0 or 100, as do
-Events' routes with `events_to_python_percent` and Faces' with
-`faces_to_python_percent`.
+Events' routes with `events_to_python_percent`, Faces' with
+`faces_to_python_percent` and the doorbell commands' with
+`commands_to_python_percent`.
 
 - **Releases** are `.github/workflows/deploy-server.yml`, on every push to
   `main` that touches this folder (not the contract tests). It builds the
@@ -208,7 +216,8 @@ Events' routes with `events_to_python_percent` and Faces' with
   from Node's own SSM parameters. In the bucket, the task role may sign
   uploads to and read `releases/`, and read, write and delete `pending/`,
   `clips/` and `faces/`, and nothing else in it. In IoT Core it may publish
-  only the faces list, to `porchlight/*/down/faces-sync`.
+  only to a doorbell's down topics for the commands that have moved:
+  `faces-sync`, `update`, `wifi-scan` and `wifi-join`.
 - **Logs** go to the `/porchlight/prod` log group, streams `server/...`,
   one JSON line per request with its request id. The ALB's trace id is
   used when there is one, so a request can be followed from the ALB's logs.

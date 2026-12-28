@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from typing import Any, cast
 
+from bson import ObjectId
 from pymongo.asynchronous.collection import AsyncCollection
 from pymongo.errors import OperationFailure
 
@@ -29,6 +30,21 @@ def js_time(moment: datetime) -> str:
     """A date as Node writes one in JSON: UTC, milliseconds, Z
     ("2026-12-21T14:04:03.348Z")."""
     return moment.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def js_json(value: object) -> object:
+    """A stored value as Node sends it in JSON (Mongoose's toJSON, then
+    JSON.stringify): ObjectIds as their hex, dates as js_time, all the way
+    down."""
+    if isinstance(value, ObjectId):
+        return str(value)
+    if isinstance(value, datetime):
+        return js_time(value)
+    if isinstance(value, dict):
+        return {str(key): js_json(inner) for key, inner in cast(dict[object, object], value).items()}
+    if isinstance(value, list):
+        return [js_json(inner) for inner in cast(list[object], value)]
+    return value
 
 
 def js_trim(text: str) -> str:
