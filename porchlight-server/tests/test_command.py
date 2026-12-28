@@ -7,6 +7,7 @@ import pytest
 
 from porchlight import worker
 from porchlight.__main__ import main
+from tests.helpers import settings
 
 
 def test_the_command_runs_only_the_parts_it_knows() -> None:
@@ -21,6 +22,6 @@ def test_the_worker_exits_when_told_to_stop_and_gives_the_signals_back() -> None
     stop = threading.Event()
     stop.set()
 
-    worker.run(stop)
+    worker.run(settings("mongodb://127.0.0.1:1/never-asked"), stop)
 
     assert signal.getsignal(signal.SIGINT) is before

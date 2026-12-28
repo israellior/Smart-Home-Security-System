@@ -18,6 +18,7 @@ work, it doesn't make it safe.
 import asyncio
 import json
 import logging
+import math
 import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -198,24 +199,65 @@ class ForgetDoorbell:
     doorbell: ObjectId
 
 
-type Order = EndMember | EndUser | ForgetDoorbell
+@dataclass(frozen=True)
+class DoorbellPresence:
+    """A doorbell came online or went away, as IoT Core's connect and
+    disconnect events say once the database agrees it changed (module 8):
+    the screens told, its last signal reading dropped, and on a disconnect
+    the talk button let go (Node's deviceConnected, deviceDisconnected)."""
+
+    doorbell: ObjectId
+    connected: bool
+
+
+@dataclass(frozen=True)
+class LinkReading:
+    """A doorbell's Wi-Fi signal (module 8): Node keeps the latest for a
+    screen that opens later, and passes it to those open now (handleLink).
+    `rssi` in dBm, -120 to 0, or None; `ssid` at most 32 bytes, or None."""
+
+    doorbell: ObjectId
+    rssi: float | None
+    ssid: str | None
+
+
+@dataclass(frozen=True)
+class CallStatus:
+    """A doorbell's live call, as it reports it (module 8): `live`, `down`
+    or `ended`, for the viewer sessions Node holds (handleCallStatus)."""
+
+    doorbell: ObjectId
+    state: str
+    session: str | None
+
+
+type Order = EndMember | EndUser | ForgetDoorbell | DoorbellPresence | LinkReading | CallStatus
 """What only the holder of the sockets and live calls can do, asked of it.
 Each is a Command (GoF): a name and its fields, carried to whoever holds
 them. Node, until the browsers' socket moves (Live view)."""
 
 
-def order_message(order: Order) -> dict[str, str]:
-    """An order as it goes on the channel (Node's orders.js reads it)."""
+def order_message(order: Order) -> dict[str, object]:
+    """An order as it goes on the channel (Node's orders.js reads it). Every
+    field is sent, with null where there is nothing: Node checks each."""
     match order:
         case EndMember(doorbell=doorbell, user=user):
             return {"order": "end-member", "doorbell": str(doorbell), "user": str(user)}
         case EndUser(user=user, reason=reason):
-            message = {"order": "end-user", "user": str(user)}
+            message: dict[str, object] = {"order": "end-user", "user": str(user)}
             if reason is not None:
                 message["reason"] = reason
             return message
         case ForgetDoorbell(doorbell=doorbell):
             return {"order": "forget-doorbell", "doorbell": str(doorbell)}
+        case DoorbellPresence(doorbell=doorbell, connected=connected):
+            return {"order": "doorbell-presence", "doorbell": str(doorbell), "connected": connected}
+        case LinkReading(doorbell=doorbell, rssi=rssi, ssid=ssid):
+            # A whole number of dBm is sent as one: -61, not -61.0.
+            sent = int(rssi) if rssi is not None and math.isfinite(rssi) and rssi == int(rssi) else rssi
+            return {"order": "link", "doorbell": str(doorbell), "rssi": sent, "ssid": ssid}
+        case CallStatus(doorbell=doorbell, state=state, session=session):
+            return {"order": "call-status", "doorbell": str(doorbell), "state": state, "session": session}
 
 
 class Orders(Protocol):

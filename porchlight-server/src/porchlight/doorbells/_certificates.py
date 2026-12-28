@@ -1,8 +1,8 @@
-"""A doorbell's identity at IoT Core, retired when the doorbell is deleted
-(Node's devicelink/certificates.js, retireAll): every certificate on its
-thing stops working and goes, and the thing goes. Issuing a certificate
-(the doorbell's /iot-certificate) is still Node's; it moves with the
-doorbells' own routes.
+"""A doorbell's identity at IoT Core (Node's devicelink/certificates.js):
+its certificate, signed from its own request and attached to its thing and
+the device policy (module 8, the steps around it in _issuing.py), and every
+certificate on its thing retired when the doorbell is deleted (module 7),
+the thing with them.
 
 Each certificate is deactivated first, so from that moment it can't connect
 whatever happens to the rest; then detached from the thing and its
@@ -13,6 +13,7 @@ delete is retried for a while (Node's settled()).
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Protocol
 
 import boto3
@@ -29,6 +30,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 GONE = "ResourceNotFoundException"
+EXISTS = "ResourceAlreadyExistsException"
+REFUSED = "InvalidRequestException"
+"""IoT Core's answer to a signing request it won't sign."""
 STILL_ATTACHED = ("DeleteConflictException", "InvalidRequestException")
 """What AWS says while a detach it took a moment ago isn't seen yet."""
 TRIES = 5
@@ -36,14 +40,45 @@ PAUSE = 1.5
 """Seconds before the second try; each later one waits that much longer (Node's)."""
 
 
+@dataclass(frozen=True)
+class Certificate:
+    """A certificate IoT Core has just signed, active."""
+
+    certificate_id: str
+    arn: str
+    pem: str
+
+
+class SigningRefused(Exception):
+    """IoT Core wouldn't sign the request: something wrong with it, which
+    asking again won't mend. The message is IoT Core's."""
+
+
 class Identities(Protocol):
     """What Doorbells asks of IoT Core's control plane. An Adapter (GoF): the
-    purge sees one call, and the tests record it."""
+    purge and the issuing see these calls, not AWS, and the tests record them."""
 
-    async def retire_all(self, thing_name: str) -> int:
-        """Retires every certificate of the thing and deletes the thing. How
-        many certificates went. A certificate that won't go is logged and the
-        rest go on; anything else (AWS unreachable) raises."""
+    async def sign(self, csr: str) -> Certificate:
+        """A certificate for the doorbell's signing request, active. Raises
+        SigningRefused for a request IoT Core won't sign, anything else for a
+        failure that may pass."""
+        ...
+
+    async def attach(self, thing_name: str, certificate_arn: str, policy: str) -> None:
+        """Makes the thing if it isn't there, and attaches the certificate to
+        the policy (what it may do at all) and to the thing (the policy allows
+        a connection only under its thing's name)."""
+        ...
+
+    async def retire(self, certificate_arn: str, thing_name: str) -> None:
+        """One certificate, out of service for good. Raises if it won't go."""
+        ...
+
+    async def retire_all(self, thing_name: str, *, keep: str | None = None) -> int:
+        """Retires every certificate of the thing and deletes the thing; with
+        `keep`, every certificate but that one, and the thing stays. How many
+        certificates went. A certificate that won't go is logged and the rest
+        go on; anything else (AWS unreachable) raises."""
         ...
 
 
@@ -58,9 +93,45 @@ class IotIdentities:
         self._client = client
         self._pause = pause
 
-    async def retire_all(self, thing_name: str) -> int:
+    async def sign(self, csr: str) -> Certificate:
+        try:
+            issued = await self._call(
+                self._client.create_certificate_from_csr, certificateSigningRequest=csr, setAsActive=True
+            )
+        except ClientError as error:
+            if code_of(error) == REFUSED:
+                message = str(error.response.get("Error", {}).get("Message", error))
+                raise SigningRefused(message) from error
+            raise
+        return Certificate(
+            certificate_id=issued.get("certificateId", ""),
+            arn=issued.get("certificateArn", ""),
+            pem=issued.get("certificatePem", ""),
+        )
+
+    async def attach(self, thing_name: str, certificate_arn: str, policy: str) -> None:
+        try:
+            await self._call(self._client.describe_thing, thingName=thing_name)
+        except ClientError as error:
+            if code_of(error) != GONE:
+                raise
+            try:
+                await self._call(self._client.create_thing, thingName=thing_name)
+            except ClientError as made:
+                # Made by a request a moment ahead of this one.
+                if code_of(made) != EXISTS:
+                    raise
+        await self._call(self._client.attach_policy, policyName=policy, target=certificate_arn)
+        await self._call(self._client.attach_thing_principal, thingName=thing_name, principal=certificate_arn)
+
+    async def retire(self, certificate_arn: str, thing_name: str) -> None:
+        await self._retire(certificate_arn, thing_name)
+
+    async def retire_all(self, thing_name: str, *, keep: str | None = None) -> int:
         retired = 0
         for arn in await self._certificates_of(thing_name):
+            if arn == keep:
+                continue
             try:
                 await self._retire(arn, thing_name)
                 retired += 1
@@ -72,7 +143,8 @@ class IotIdentities:
                     code_of(error),
                     error,
                 )
-        await self._settled(lambda: self._call(self._client.delete_thing, thingName=thing_name))
+        if keep is None:
+            await self._settled(lambda: self._call(self._client.delete_thing, thingName=thing_name))
         return retired
 
     async def _certificates_of(self, thing_name: str) -> list[str]:
@@ -129,9 +201,19 @@ class IotIdentities:
 
 
 class NoIdentities:
-    """Without IoT Core (IOT_DATA_ENDPOINT unset): no doorbell has an identity there."""
+    """Without IoT Core (IOT_DATA_ENDPOINT unset): no doorbell has an identity
+    there, and none is issued one (_issuing.py answers before asking)."""
 
-    async def retire_all(self, thing_name: str) -> int:
+    async def sign(self, csr: str) -> Certificate:
+        raise RuntimeError("IoT Core is not set up on this server")
+
+    async def attach(self, thing_name: str, certificate_arn: str, policy: str) -> None:
+        raise RuntimeError("IoT Core is not set up on this server")
+
+    async def retire(self, certificate_arn: str, thing_name: str) -> None:
+        return None
+
+    async def retire_all(self, thing_name: str, *, keep: str | None = None) -> int:
         return 0
 
 

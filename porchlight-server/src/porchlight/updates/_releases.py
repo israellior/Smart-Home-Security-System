@@ -1,8 +1,8 @@
 """The doorbells' software releases, in `releases`.
 
 Kept exactly as Node's model has them (models/Release.js), because Node's
-rollout reads them until it moves: the five-minute tick offers the newest
-published release each night, and Update now offers it at once.
+rollout reads them until module 8's switch: the five-minute round offers the
+newest published release each night, and Update now offers it at once.
 
     uploading   registered, the bundle may not be in the bucket yet
     published   checked in the bucket; the newest is what doorbells get

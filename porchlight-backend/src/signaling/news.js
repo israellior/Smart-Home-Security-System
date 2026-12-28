@@ -1,5 +1,14 @@
 import { createCluster } from 'redis';
-import { tellBrowsers, disconnectMember, disconnectUser, forgetDoorbell } from './index.js';
+import {
+  tellBrowsers,
+  disconnectMember,
+  disconnectUser,
+  forgetDoorbell,
+  deviceConnected,
+  deviceDisconnected,
+  handleLink,
+  handleCallStatus
+} from './index.js';
 import { redisSignIn } from './awsPass.js';
 import { ORDERS_CHANNEL, readOrder } from './orders.js';
 
@@ -132,8 +141,18 @@ const CARRY_OUT = {
   'end-member': ({ doorbell, user }) => disconnectMember(doorbell, user),
   // No reason is disconnectUser's own: "Signed out".
   'end-user': ({ user, reason }) => disconnectUser(user, reason),
-  'forget-doorbell': ({ doorbell }) => forgetDoorbell(doorbell)
+  'forget-doorbell': ({ doorbell }) => forgetDoorbell(doorbell),
+  // Module 8: what the Python server's inbox reader hears for these sockets
+  // and live calls.
+  'doorbell-presence': ({ doorbell, connected }) =>
+    connected ? deviceConnected(doorbell) : deviceDisconnected(doorbell),
+  link: ({ doorbell, rssi, ssid }) => handleLink({ deviceKey: doorbell }, { rssi, ssid }),
+  'call-status': ({ doorbell, state, session }) => handleCallStatus({ deviceKey: doorbell }, { state, session })
 };
+
+// Too frequent to log each one: a signal reading every half minute per
+// doorbell, and a call's state at every viewer.
+const QUIET = new Set(['link', 'call-status']);
 
 function onOrder(message) {
   if (Buffer.byteLength(message, 'utf8') > MAX_MESSAGE_BYTES) {
@@ -148,7 +167,10 @@ function onOrder(message) {
   const about = [order.doorbell && `doorbell ${order.doorbell}`, order.user && `user ${order.user}`]
     .filter(Boolean)
     .join(', ');
-  console.log(`Order from the Python server: ${order.order} (${about})`);
+  if (!QUIET.has(order.order)) {
+    const state = order.order === 'doorbell-presence' ? (order.connected ? ', connected' : ', disconnected') : '';
+    console.log(`Order from the Python server: ${order.order} (${about}${state})`);
+  }
   // As with the news: a failure here is a bug, and must not stop the next one.
   try {
     CARRY_OUT[order.order](order);

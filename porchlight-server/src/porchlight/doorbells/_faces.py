@@ -10,24 +10,27 @@ the doorbell has the current list:
   leaving someone out is how they're deleted, and a list that got lost is
   repaired by the next one.
 - Every hello reports the revision the doorbell last applied, and one
-  behind is sent the list again. (Node answers the hello, and stores the
-  doorbell's verdict on each photo, until the doorbells' messages move.
-  Both build the list the same way, from the same documents.)
+  behind is sent the list again (`hello`, since module 8, from the inbox).
+- The doorbell answers per photo, and that becomes each photo's state, which
+  the app shows: a photo it couldn't use says why (`verdicts`).
 """
 
 import base64
+import dataclasses
 import logging
 import re
 import secrets
-from typing import cast
+from collections.abc import Mapping
+from datetime import datetime
+from typing import Any, cast
 
 from bson import ObjectId
 
-from porchlight.doorbells._doorbells import Doorbells, FacesState
-from porchlight.doorbells._people import People
+from porchlight.doorbells._doorbells import Doorbell, Doorbells, FacesState
+from porchlight.doorbells._people import People, Verdict
 from porchlight.doorbells._photos import PhotoBucket, face_key
-from porchlight.shared.database import js_single_spaced
-from porchlight.shared.resources import Resources
+from porchlight.shared.database import MISSING, js_integer, js_single_spaced, js_slice, js_string
+from porchlight.shared.resources import Document, Resources
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +42,14 @@ MAX_NAME = 60
 PERMANENT = frozenset({"no face", "more than one face", "face too small", "not a picture"})
 """Failures that would fail the same way next time: such a photo isn't sent
 again, and only a new one helps. A download that failed may work tomorrow."""
+
+ERRORS = ("no face", "more than one face", "face too small", "could not download", "not a picture")
+"""What a doorbell may say about a photo, word for word. Anything else is
+stored as the general one, rather than as whatever arrived."""
+
+GENERAL_ERROR = "could not download"
+
+MAX_MODEL = 64
 
 _ID = re.compile(r"[A-Za-z0-9_-]{1,32}")
 
@@ -97,6 +108,86 @@ async def send_faces(r: Resources, device: ObjectId, state: FacesState, photos: 
             count,
         )
     return delivery.sent
+
+
+async def hello(
+    r: Resources,
+    doorbell: Doorbell,
+    frame: Mapping[str, Any],
+    received_at: datetime,
+    photos: PhotoBucket | None,
+) -> None:
+    """A doorbell's hello (Node's onFacesHello): whether it can recognise faces,
+    with which model, and which list it has. Behind, or never had one: it is
+    sent the list, whatever its stored presence says yet, since it has just
+    spoken. Also the way back from a list that arrived incomplete: a doorbell
+    missing a part says hello again rather than apply half a list."""
+    said = frame.get("faces")
+    # JavaScript's `faces && typeof faces === 'object'`: a list counts too.
+    reported: Document | None = None
+    revision: int | None = None
+    if isinstance(said, dict | list):
+        fields = cast(dict[str, Any], said) if isinstance(said, dict) else {}
+        model = fields.get("model")
+        given = fields.get("revision")
+        revision = int(given) if js_integer(given) else None
+        reported = {
+            "model": js_slice(model, MAX_MODEL) if isinstance(model, str) else None,
+            "revision": revision,
+            "reportedAt": received_at,
+        }
+    state = await Doorbells(r.db).faces_reported(doorbell.id, reported)
+    if state is None or reported is None:
+        return
+    if revision != state.revision:
+        await send_faces(r, doorbell.id, dataclasses.replace(state, online=True), photos)
+
+
+async def verdicts(r: Resources, doorbell: Doorbell, frame: Mapping[str, Any]) -> None:
+    """The doorbell's answer to a list (Node's handleFacesStatus): per photo,
+    usable or why not, stored on the photo, and the revision it applied,
+    stored on the doorbell. Matched on the doorbell's own photo ids: a photo
+    deleted since matches nothing."""
+    given = frame.get("photos")
+    photos = cast(list[object], given)[: MAX_PEOPLE * MAX_PHOTOS] if isinstance(given, list) else []
+    found: list[Verdict] = []
+    usable = 0
+    for photo in photos:
+        if not isinstance(photo, dict):
+            continue
+        fields = cast(dict[str, Any], photo)
+        ok = fields.get("ok") is True
+        usable += ok
+        if not is_id(fields.get("id")):
+            continue
+        error = fields.get("error")
+        found.append(
+            Verdict(
+                photo_id=fields["id"],
+                ok=ok,
+                error=None
+                if ok
+                else (error if isinstance(error, str) and error in ERRORS else GENERAL_ERROR),
+            )
+        )
+    await People(r.db).verdicts(doorbell.id, found)
+
+    revision = frame.get("revision", MISSING)
+    if js_integer(revision):
+        await Doorbells(r.db).faces_applied(doorbell.id, int(revision))
+    log.info(
+        "Faces: %s applied list %s - %d of %d photos usable",
+        doorbell.device_id,
+        js_string(revision),
+        usable,
+        len(photos),
+    )
+    # As Node sends it: whatever the doorbell said, and no revision at all
+    # when it said none (JSON.stringify leaves undefined out).
+    changed: dict[str, object] = {"type": "faces-changed"}
+    if revision is not MISSING:
+        changed["revision"] = revision
+    await r.news.tell(doorbell.id, changed)
 
 
 async def faces_changed(r: Resources, device: ObjectId, photos: PhotoBucket | None) -> None:

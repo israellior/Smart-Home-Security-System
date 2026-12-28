@@ -26,6 +26,7 @@ NOT_FOUND = "Device not found"
 ONLY_OWNER = "Only the doorbell owner can do that"
 MISSING = "Missing or malformed Authorization header"
 INVALID_CREDENTIAL = "Invalid device credential"
+NOT_THIS_DOORBELL = "Credential does not match the device in the path"
 
 CONTACT_EVERY = timedelta(minutes=1)
 """How often a doorbell's lastContactAt is written, at most. A doorbell that's
@@ -75,6 +76,20 @@ async def calling_doorbell(
     answer doesn't say which doorbells are real. A database error is a 500,
     never a 401: a doorbell drops what it was sending on a 401, and retries
     on a 500."""
+    return await _credentialed(r, authorization, in_path=None)
+
+
+async def doorbell_in_path(
+    device_id: str, r: Annotated[Resources, Depends(resources)], authorization: Annotated[str, Header()] = ""
+) -> Doorbell:
+    """As `calling_doorbell`, for a route under /api/devices/{device_id}/:
+    the path and the credential both name a doorbell, and must agree (403),
+    or porch-1 could ask for porch-2's certificate with its own perfectly
+    good credential. Checked after the credential, as Node checks it."""
+    return await _credentialed(r, authorization, in_path=device_id)
+
+
+async def _credentialed(r: Resources, authorization: str, *, in_path: str | None) -> Doorbell:
     # Node's split(" "): the second word is the credential, and any more are ignored.
     words = authorization.split(" ")
     scheme, credential = words[0], words[1] if len(words) > 1 else ""
@@ -89,6 +104,8 @@ async def calling_doorbell(
     found = await doorbells.by_device_id(device_id)
     if found is None or not secret_matches(secret, found.credential_hash):
         raise HTTPException(status_code=401, detail=INVALID_CREDENTIAL)
+    if in_path is not None and in_path != device_id:
+        raise HTTPException(status_code=403, detail=NOT_THIS_DOORBELL)
 
     at = now()
     if found.last_contact_at is None or at - found.last_contact_at >= CONTACT_EVERY:
@@ -140,6 +157,9 @@ OwnerOf = Annotated[Member, Depends(owner)]
 
 CallingDoorbell = Annotated[Doorbell, Depends(calling_doorbell)]
 """For a route the doorbell calls: `doorbell: CallingDoorbell`."""
+
+DoorbellInPath = Annotated[Doorbell, Depends(doorbell_in_path)]
+"""For a route the doorbell calls under its own name: `doorbell: DoorbellInPath`."""
 
 
 @dataclass(frozen=True)

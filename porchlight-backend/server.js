@@ -10,6 +10,16 @@ import { startDeviceInbox, stopDeviceInbox } from './src/devicelink/inbox.js';
 
 const PORT = process.env.PORT || 4000;
 
+// Who reads the doorbells' inbox and runs the update round: this server
+// (`node`, the default) or the Python server's worker (`python`), which
+// took them over in module 8 of the rewrite. Both may read for a while -
+// the queue hands each message to one of them - and then only one does.
+// See docs/backend-rewrite-plan.md, "Module 8".
+const INBOX_READER = process.env.INBOX_READER || 'node';
+if (!['node', 'python'].includes(INBOX_READER)) {
+  throw new Error(`INBOX_READER is "node" or "python", not "${INBOX_READER}"`);
+}
+
 async function main() {
   await connectDB();
   // Before the port opens, not after. Every unique index in this app
@@ -48,6 +58,11 @@ async function main() {
   // Activity's week (deleting what nobody saved) is the Python server's
   // hourly sweep since 2026-12-27, when events moved there
   // (porchlight-server/src/porchlight/events/_retention.py).
+
+  if (INBOX_READER === 'python') {
+    console.log("Device inbox and update round: the Python server's worker's (INBOX_READER=python)");
+    return;
+  }
 
   // Software updates: finishes trials, gives up on silent updates, and
   // offers the latest release to doorbells in their 3am hour.

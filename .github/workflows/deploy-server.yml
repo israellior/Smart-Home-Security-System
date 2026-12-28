@@ -1,18 +1,21 @@
-# Builds the Python server's image and releases it on ECS.
+# Builds the Python server's image and releases it on ECS: the api's
+# service, then the worker's (step 4, module 8), the same image with
+# another command.
 #
 # Runs on pushes to main that touch the server (not its contract tests),
 # and on demand. Like deploy-api.yml it holds no AWS keys: an OIDC token
 # for this run, accepted only from the `production` environment.
 #
-# A release copies the service's newest task definition, changes only the
+# A release copies each service's newest task definition, changes only the
 # image, registers it and rolls the service onto it. Everything else in the
-# task definition is Terraform's (infra/terraform/server.tf), so a change
-# there goes out with the next release - or now, with "Run workflow".
+# task definitions is Terraform's (infra/terraform/server.tf and
+# worker.tf), so a change there goes out with the next release - or now,
+# with "Run workflow".
 #
-# ECS rolls: a new copy must be healthy behind the load balancer before
-# the old one stops, and a release whose copies keep failing is rolled
-# back to the last one that worked. This job then fails, so a rollback is
-# never mistaken for a release.
+# ECS rolls: a new api copy must be healthy behind the load balancer (a
+# worker copy, running) before the old one stops, and a release whose
+# copies keep failing is rolled back to the last one that worked. This job
+# then fails, so a rollback is never mistaken for a release.
 name: Deploy server
 
 on:
@@ -34,8 +37,6 @@ permissions:
 
 env:
   CLUSTER: porchlight
-  SERVICE: porchlight-server
-  FAMILY: porchlight-server
 
 jobs:
   deploy:
@@ -83,55 +84,59 @@ jobs:
         env:
           IMAGE: ${{ steps.image.outputs.uri }}
         run: |
-          # The very first image is pushed before Terraform creates the
-          # service, which then starts from it (server_image_tag).
-          STATUS=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
-            --query 'services[0].status' --output text 2>/dev/null || echo NONE)
-          if [ "$STATUS" != "ACTIVE" ]; then
-            echo "No service yet: the image is pushed, nothing to release"
-            echo "released=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # The newest revision, image swapped, minus what ECS fills in.
-          aws ecs describe-task-definition --task-definition "$FAMILY" --query taskDefinition \
-            | jq --arg image "$IMAGE" '
-                .containerDefinitions[0].image = $image
-                | del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
-                      .compatibilities, .registeredAt, .registeredBy, .deregisteredAt)' \
-            > task-definition.json
-          REVISION=$(aws ecs register-task-definition --cli-input-json file://task-definition.json \
-            --query taskDefinition.taskDefinitionArn --output text)
-          echo "Registered $REVISION"
-
-          aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" \
-            --task-definition "$REVISION" > /dev/null
-
-          # ECS's own verdict on this revision's deployment: COMPLETED, or
-          # FAILED when the circuit breaker rolled it back (and once the
-          # rollback is done the deployment is gone). Not "services-stable":
-          # that's also true after a rollback, and can come seconds before
-          # the verdict, which failed the first release that worked.
-          DEADLINE=$((SECONDS + 15 * 60))
-          while :; do
-            STATE=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
-              --query "services[0].deployments[?taskDefinition=='$REVISION'] | [0].rolloutState" \
-              --output text)
-            case "$STATE" in
-              COMPLETED) break ;;
-              IN_PROGRESS) ;;
-              *)
-                echo "::error::The release did not take ($STATE): ECS rolled back. See the service's events."
-                exit 1 ;;
-            esac
-            if [ "$SECONDS" -gt "$DEADLINE" ]; then
-              echo "::error::Still in progress after 15 minutes. See the service's events."
-              exit 1
+          # One service, whose task definition family has its name. Sets
+          # RELEASED. Any failure ends the job.
+          release() {
+            local service="$1" status revision state deadline
+            RELEASED=false
+            # The very first image is pushed before Terraform creates the
+            # service, which then starts from it (server_image_tag).
+            status=$(aws ecs describe-services --cluster "$CLUSTER" --services "$service"               --query 'services[0].status' --output text 2>/dev/null || echo NONE)
+            if [ "$status" != "ACTIVE" ]; then
+              echo "No $service service yet: the image is pushed, nothing to release"
+              return 0
             fi
-            sleep 15
-          done
-          echo "Released $REVISION"
-          echo "released=true" >> "$GITHUB_OUTPUT"
+
+            # The newest revision, image swapped, minus what ECS fills in.
+            aws ecs describe-task-definition --task-definition "$service" --query taskDefinition               | jq --arg image "$IMAGE" '
+                  .containerDefinitions[0].image = $image
+                  | del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
+                        .compatibilities, .registeredAt, .registeredBy, .deregisteredAt)'               > task-definition.json
+            revision=$(aws ecs register-task-definition --cli-input-json file://task-definition.json               --query taskDefinition.taskDefinitionArn --output text)
+            echo "Registered $revision"
+
+            aws ecs update-service --cluster "$CLUSTER" --service "$service"               --task-definition "$revision" > /dev/null
+
+            # ECS's own verdict on this revision's deployment: COMPLETED, or
+            # FAILED when the circuit breaker rolled it back (and once the
+            # rollback is done the deployment is gone). Not "services-stable":
+            # that's also true after a rollback, and can come seconds before
+            # the verdict, which failed the first release that worked.
+            deadline=$((SECONDS + 15 * 60))
+            while :; do
+              state=$(aws ecs describe-services --cluster "$CLUSTER" --services "$service"                 --query "services[0].deployments[?taskDefinition=='$revision'] | [0].rolloutState"                 --output text)
+              case "$state" in
+                COMPLETED) break ;;
+                IN_PROGRESS) ;;
+                *)
+                  echo "::error::$service: the release did not take ($state): ECS rolled back. See the service's events."
+                  exit 1 ;;
+              esac
+              if [ "$SECONDS" -gt "$deadline" ]; then
+                echo "::error::$service: still in progress after 15 minutes. See the service's events."
+                exit 1
+              fi
+              sleep 15
+            done
+            echo "Released $revision"
+            RELEASED=true
+          }
+
+          release porchlight-server
+          echo "released=$RELEASED" >> "$GITHUB_OUTPUT"
+          # At 0 copies (worker_copies) the worker's release is only its
+          # newest task definition, ready for its first copy.
+          release porchlight-worker
 
       - name: Check it from the outside
         if: steps.release.outputs.released == 'true'

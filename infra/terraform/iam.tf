@@ -93,7 +93,8 @@ resource "aws_iam_role_policy" "api" {
         # What the doorbells say (iot.tf): take a message, delete it once
         # handled, or change how long it stays hidden - zero to hand it
         # back for an early retry, longer for a slow handler. Not
-        # SendMessage: only IoT Core puts messages in.
+        # SendMessage: only IoT Core puts messages in. Unused once Node's
+        # INBOX_READER says python (config.tf): the Python worker reads.
         Sid      = "ReadDeviceInbox"
         Effect   = "Allow"
         Action   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility"]
@@ -348,8 +349,8 @@ resource "aws_iam_role_policy" "deploy" {
       },
       # The Python server (.github/workflows/deploy-server.yml): copy the
       # newest task definition with a new image, register it, and roll the
-      # one service onto it. Reading and registering task definitions have
-      # no resource to scope to.
+      # service onto it - the api's, then the worker's. Reading and
+      # registering task definitions have no resource to scope to.
       {
         Sid      = "ServerTaskDefinitions"
         Effect   = "Allow"
@@ -362,15 +363,15 @@ resource "aws_iam_role_policy" "deploy" {
         Sid      = "ReleaseServer"
         Effect   = "Allow"
         Action   = ["ecs:UpdateService", "ecs:DescribeServices"]
-        Resource = local.server_svc_arn
+        Resource = [local.server_svc_arn, local.worker_svc_arn]
       },
       {
         # A task definition names its two roles, so registering one means
-        # handing them to ECS - these two, and only to ECS's tasks.
+        # handing them to ECS - these, and only to ECS's tasks.
         Sid      = "HandServerRolesToEcs"
         Effect   = "Allow"
         Action   = "iam:PassRole"
-        Resource = [aws_iam_role.server_execution.arn, aws_iam_role.server_task.arn]
+        Resource = [aws_iam_role.server_execution.arn, aws_iam_role.server_task.arn, aws_iam_role.worker_task.arn]
         Condition = {
           StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" }
         }

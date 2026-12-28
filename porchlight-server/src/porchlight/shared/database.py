@@ -8,10 +8,11 @@ document (Mongoose's version key).
 """
 
 import logging
+import math
 import re
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
-from typing import Any, cast
+from typing import Any, TypeGuard, cast
 
 from bson import ObjectId
 from pymongo.asynchronous.collection import AsyncCollection
@@ -76,6 +77,33 @@ _JS_WHITESPACE_RUN = re.compile(f"[{re.escape(_JS_WHITESPACE)}]+")
 def js_length(text: str) -> int:
     """A string's length as JavaScript counts it: in UTF-16 units, so an emoji is 2."""
     return len(text.encode("utf-16-le")) // 2
+
+
+def js_slice(text: str, end: int) -> str:
+    """`text.slice(0, end)`: the first `end` UTF-16 units, as JavaScript counts
+    them. A pair cut in two leaves half of it, as in JavaScript."""
+    return text.encode("utf-16-le", "surrogatepass")[: 2 * end].decode("utf-16-le", "surrogatepass")
+
+
+def js_finite(value: object) -> TypeGuard[float]:
+    """Number.isFinite(value): a number (not true or false), and not NaN or
+    infinite. A whole number too big for a double is Infinity to JSON.parse."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:
+        return False
+
+
+def js_integer(value: object) -> TypeGuard[float]:
+    """Number.isInteger(value): a number with nothing after the point, so 3.0 is one."""
+    return js_finite(value) and (isinstance(value, int) or float(value).is_integer())
+
+
+def js_round(value: float) -> int:
+    """Math.round: halves go up, so -2.5 is -2 (Python's round makes it -2 and 2.5 2)."""
+    return math.floor(value + 0.5)
 
 
 def js_string(value: object) -> str:

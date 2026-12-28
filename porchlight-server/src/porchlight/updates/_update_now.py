@@ -10,7 +10,8 @@ can be tried again by hand: the nightly schedule won't, but a person who
 has read why may.
 
 The doorbell downloads the bundle by a two-hour link and reports how it
-goes through the doorbells' inbox, which Node reads (_rollout.py).
+goes through the doorbells' inbox (_reports.py). Offering it is shared with
+the 3 a.m. round (_offer.py).
 """
 
 import logging
@@ -19,11 +20,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 
 from porchlight.doorbells import OwnerOf, software
-from porchlight.shared.database import js_json, now
+from porchlight.shared.database import js_json
 from porchlight.shared.resources import Resources, resources
 from porchlight.updates._bundles import Bundles
+from porchlight.updates._offer import Offered, offer
 from porchlight.updates._releases import Releases
-from porchlight.updates._rollout import Rollout, software_frame
 from porchlight.updates._routes import bundles
 
 log = logging.getLogger(__name__)
@@ -35,8 +36,6 @@ OFFLINE = "The doorbell is offline. It updates the next time it is online overni
 NO_UPDATER = "This doorbell needs one manual update before it can update itself."
 BUSY = "An update is already under way."
 NOT_CONFIGURED = "Updates are not configured on this server."
-UNREACHABLE = "The doorbell could not be reached"
-"""Not an answer: why the update failed, as the app shows it afterwards."""
 
 router = APIRouter()
 
@@ -67,29 +66,9 @@ async def update_now(owner: OwnerOf, r: TheResources, store: TheBundles) -> dict
     if store is None:
         raise HTTPException(status_code=503, detail=NOT_CONFIGURED)
 
-    url = await store.download_link(release.version)
-    rollout = Rollout(r.db)
-    started = await rollout.start(doorbell, version=release.version, from_version=found.version, at=now())
-    if started is None:
+    offered = await offer(r, doorbell, found, release, store)
+    if offered.outcome is Offered.BUSY:
         raise HTTPException(status_code=409, detail=BUSY)
-
-    delivery = await r.link.send(
-        found.device_id,
-        {
-            "type": "update",
-            "version": release.version,
-            "url": url,
-            "bytes": release.size,
-            "sha256": release.sha256,
-        },
-        online=found.online,
-    )
-    if not delivery.sent:
-        failed = await rollout.failed(doorbell, error=UNREACHABLE, at=now())
-        if failed is not None:
-            await r.news.tell(doorbell, software_frame(failed))
+    if offered.outcome is Offered.UNREACHABLE or offered.software is None:
         raise HTTPException(status_code=409, detail=OFFLINE)
-
-    log.info("Update: offered %s to %s", release.version, found.device_id)
-    await r.news.tell(doorbell, software_frame(started))
-    return {"update": js_json(started.update)}
+    return {"update": js_json(offered.software.update)}

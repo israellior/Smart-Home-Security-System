@@ -48,6 +48,23 @@ resource "aws_ssm_parameter" "device_inbox_url" {
   value = aws_sqs_queue.device_inbox.url
 }
 
+# Whether Node reads that inbox and runs the update round (node), or
+# leaves both to the Python worker (python; worker.tf), during step 4's
+# module 8. Node reads it when it starts (deploy.sh), so a change takes a
+# Node restart.
+resource "aws_ssm_parameter" "inbox_reader" {
+  name  = "${local.param_prefix}/app/INBOX_READER"
+  type  = "String"
+  value = var.inbox_reader
+
+  lifecycle {
+    precondition {
+      condition     = var.inbox_reader == "node" || var.worker_copies > 0
+      error_message = "inbox_reader = python with worker_copies = 0 leaves the doorbells' messages unread."
+    }
+  }
+}
+
 resource "aws_ssm_parameter" "iot_data_endpoint" {
   name  = "${local.param_prefix}/app/IOT_DATA_ENDPOINT"
   type  = "String"

@@ -3,22 +3,24 @@
 # rewritten (docs/backend-rewrite-plan.md, "Live connections").
 #
 # The Python server publishes live news for the browsers' sockets, which
-# Node holds and passes on; its copies also take leases, so that one copy
-# does a job meant to be done once (the hourly clean-up). Neither is kept:
-# a message is gone once delivered and a lease ends on its own, so there
-# is nothing to back up.
+# Node holds and passes on, and orders for the live connections Node
+# still keeps; its copies also take leases, so that one copy does a job
+# meant to be done once (the hourly clean-up, the update round). None of
+# it is kept: a message is gone once delivered and a lease ends on its
+# own, so there is nothing to back up.
 #
 # ElastiCache Serverless for Valkey: billed for what it holds (100 MB at
 # least, about $6.86 a month in Ireland) and the work it does, which at a
 # few messages a minute is cents. Encrypted in transit always.
 #
-# Each server signs in as its own Redis user with its AWS role, as both
-# sign in to the database: the password is a pass the server signs
+# Each server signs in as its own Redis user with its AWS role, as each
+# signs in to the database: the password is a pass the server signs
 # itself, good for 15 minutes (porchlight-server/src/porchlight/shared/
 # redis.py and porchlight-backend/src/signaling/awsPass.js). No password
-# exists to be kept, leaked or changed. The bench gives the same two users
-# the same access (porchlight-server/contract-tests/bench/compose.yaml), so
-# a command this access refuses fails there first.
+# exists to be kept, leaked or changed. The Python server's worker
+# (worker.tf) is a third user with the same access. The bench gives the
+# api and Node the same access (porchlight-server/contract-tests/bench/
+# compose.yaml), so a command this access refuses fails there first.
 # ---------------------------------------------------------------------
 
 locals {
@@ -55,12 +57,26 @@ resource "aws_elasticache_user" "api" {
   }
 }
 
+# The Python worker (worker.tf, step 4, module 8).
+resource "aws_elasticache_user" "worker" {
+  user_id       = "porchlight-worker"
+  user_name     = "porchlight-worker"
+  engine        = "valkey"
+  access_string = local.redis_access
+
+  authentication_mode {
+    type = "iam"
+  }
+}
+
 # A Valkey user group needs no "default" user, and with one attached the
 # cache has none: nobody gets in without signing in as one of these.
 resource "aws_elasticache_user_group" "main" {
   user_group_id = "porchlight"
   engine        = "valkey"
-  user_ids      = [aws_elasticache_user.server.user_id, aws_elasticache_user.api.user_id]
+  user_ids = [
+    aws_elasticache_user.server.user_id, aws_elasticache_user.api.user_id, aws_elasticache_user.worker.user_id,
+  ]
 }
 
 resource "aws_security_group" "redis" {
@@ -81,6 +97,17 @@ resource "aws_vpc_security_group_ingress_rule" "redis_from_server" {
 resource "aws_vpc_security_group_ingress_rule" "redis_from_api" {
   security_group_id            = aws_security_group.redis.id
   referenced_security_group_id = aws_security_group.api.id
+  ip_protocol                  = "tcp"
+  from_port                    = 6379
+  to_port                      = 6379
+}
+
+# The Python worker's. (The group's description still says "the two
+# servers": AWS can't change a description, so Terraform would replace
+# the group, which the cache is using.)
+resource "aws_vpc_security_group_ingress_rule" "redis_from_worker" {
+  security_group_id            = aws_security_group.redis.id
+  referenced_security_group_id = aws_security_group.worker.id
   ip_protocol                  = "tcp"
   from_port                    = 6379
   to_port                      = 6379
@@ -124,6 +151,20 @@ resource "aws_iam_role_policy" "server_task_redis" {
       Effect   = "Allow"
       Action   = "elasticache:Connect"
       Resource = [aws_elasticache_serverless_cache.main.arn, aws_elasticache_user.server.arn]
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "worker_task_redis" {
+  name = "redis"
+  role = aws_iam_role.worker_task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid      = "SignInToRedis"
+      Effect   = "Allow"
+      Action   = "elasticache:Connect"
+      Resource = [aws_elasticache_serverless_cache.main.arn, aws_elasticache_user.worker.arn]
     }]
   })
 }

@@ -2,7 +2,8 @@
 
 Names match the Node server's where both have the setting (CLIENT_ORIGIN,
 PORT, MONGODB_URI, COGNITO_*, VAPID_*, RELEASE_TOKEN, STORAGE_*,
-AWS_REGION, REDIS_URL, REDIS_IAM_CACHE, IOT_DATA_ENDPOINT), so one place's configuration means
+AWS_REGION, REDIS_URL, REDIS_IAM_CACHE, IOT_DATA_ENDPOINT, DEVICE_INBOX_URL,
+IOT_DEVICE_POLICY), so one place's configuration means
 the same thing to either server. Case doesn't matter: CLIENT_ORIGIN and
 client_origin are the same setting.
 """
@@ -93,6 +94,19 @@ class Settings(BaseSettings):
     With or without https://, as Node takes it. Without it the doorbells are
     told nothing, as if every one were offline."""
 
+    device_inbox_url: str | None = None
+    """The doorbells' inbox: the SQS queue IoT Core's rules put everything
+    the doorbells say into (iot.tf), which the worker reads
+    (devicelink/_inbox.py). With IOT_DATA_ENDPOINT, since the reader answers
+    the doorbells through it. Without it the worker reads nothing, and only
+    runs the update round. AWS_ENDPOINT_URL_SQS points it at a stand-in."""
+
+    iot_device_policy: str | None = None
+    """The IoT Core policy a doorbell's certificate is given when it is issued
+    one (/iot-certificate): what the doorbell may do on IoT Core. With
+    IOT_DATA_ENDPOINT, where the doorbell is told to connect. Without it the
+    doorbell is told this server doesn't connect doorbells through IoT Core."""
+
     iot_data_ca_bundle: str | None = None
     """Only for a stand-in of IoT Core with a certificate of its own, such as
     the contract tests' fake: a PEM file the link trusts, for that client
@@ -139,6 +153,11 @@ class Settings(BaseSettings):
         return self.video_credentials_endpoint is not None and self.video_role_alias is not None
 
     @property
+    def certificates_configured(self) -> bool:
+        """Whether a doorbell can be issued an IoT Core certificate here."""
+        return self.iot_data_endpoint is not None and self.iot_device_policy is not None
+
+    @property
     def storage_configured(self) -> bool:
         return self.storage_bucket is not None and (self.aws_region or self.storage_endpoint) is not None
 
@@ -152,6 +171,12 @@ class Settings(BaseSettings):
             raise ValueError(
                 "STORAGE_ACCESS_KEY_ID and STORAGE_SECRET_ACCESS_KEY go together: set both, or neither."
             )
+        for name, value in (
+            ("DEVICE_INBOX_URL", self.device_inbox_url),
+            ("IOT_DEVICE_POLICY", self.iot_device_policy),
+        ):
+            if value is not None and self.iot_data_endpoint is None:
+                raise ValueError(f"{name} takes IOT_DATA_ENDPOINT: it is half of a link to the doorbells.")
         if self.cognito_admin_via_cli and not self.aws_profile:
             raise ValueError("COGNITO_ADMIN_VIA_CLI takes AWS_PROFILE: the profile `aws login` signed in.")
         if self.redis_iam_cache is not None:

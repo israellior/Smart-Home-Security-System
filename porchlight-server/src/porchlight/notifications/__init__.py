@@ -2,8 +2,8 @@
 subscription and the test notification (Node's /api/push), moved first, on
 2026-12-20. Pushing an alert moved with Events (2026-12-25) for the events
 this server stores: one raised in the app, a clip confirmed before its alert,
-a kind raised by a confirm. Alerts from Node's inbox reader are still pushed
-by Node, with the same rules; they move with the inbox, to the worker.
+a kind raised by a confirm; and with module 8, the alerts the doorbells send
+through IoT Core, pushed from the worker (the inbox reader stores them).
 Signing out everywhere and deleting an account end a person's
 subscriptions (`forget_person`, module 7).
 

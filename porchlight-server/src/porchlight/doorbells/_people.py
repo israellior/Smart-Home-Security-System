@@ -1,11 +1,11 @@
 """The people a doorbell knows by face, in `people`.
 
 Kept exactly as Node's model has them (models/Person.js, read on the bench),
-because Node writes them too until the doorbells' messages move: it stores
-the doorbell's verdict on each photo, and deletes a doorbell's people with
-the doorbell. The field order is Mongoose's: _id, device, personId, name,
-addedBy, photos, createdAt, updatedAt, __v; a photo is photoId, bytes,
-state, error, addedAt, with no _id of its own.
+because Node writes them too while its inbox reader still reads (module 8's
+switch): it stores the doorbell's verdict on each photo. The field order is
+Mongoose's: _id, device, personId, name, addedBy, photos, createdAt,
+updatedAt, __v; a photo is photoId, bytes, state, error, addedAt, with no
+_id of its own.
 
 Mongoose's version key goes up by one at every change to `photos` (a photo
 added or taken away), not at a rename, and so it does here.
@@ -16,7 +16,7 @@ from datetime import datetime
 from typing import Any, cast
 
 from bson import ObjectId
-from pymongo import ReturnDocument
+from pymongo import ReturnDocument, UpdateOne
 from pymongo.asynchronous.database import AsyncDatabase
 
 from porchlight.shared.database import ensure_index, js_time, now
@@ -87,6 +87,15 @@ def view(person: Person) -> dict[str, object]:
         ],
         "createdAt": js_time(person.created_at) if person.created_at else None,
     }
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """What the doorbell said about one photo it was sent."""
+
+    photo_id: str
+    ok: bool
+    error: str | None
 
 
 class People:
@@ -172,6 +181,29 @@ class People:
             return_document=ReturnDocument.AFTER,
         )
         return _person(found) if found else None
+
+    async def verdicts(self, device: ObjectId, verdicts: list[Verdict]) -> None:
+        """Each photo's state as the doorbell found it, in one round trip
+        (Node's bulkWrite, unordered; Mongoose's timestamps set updatedAt)."""
+        if not verdicts:
+            return
+        at = now()
+        await self._people.bulk_write(
+            [
+                UpdateOne(
+                    {"device": device, "photos.photoId": verdict.photo_id},
+                    {
+                        "$set": {
+                            "photos.$.state": "ok" if verdict.ok else "failed",
+                            "photos.$.error": verdict.error,
+                            "updatedAt": at,
+                        }
+                    },
+                )
+                for verdict in verdicts
+            ],
+            ordered=False,
+        )
 
     async def remove_photo(self, person: Person, photo_id: str) -> Person | None:
         """Takes one photo away. None when it was already gone."""

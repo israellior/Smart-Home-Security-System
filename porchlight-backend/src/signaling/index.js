@@ -152,7 +152,7 @@ const links = new Map(); // deviceKey -> { rssi, at }
 // each frame fans out to every browser watching.
 const LINK_MIN_INTERVAL_MS = 5_000;
 
-function handleLink({ deviceKey }, frame) {
+export function handleLink({ deviceKey }, frame) {
   const rssi = frame.rssi;
   if (rssi !== null && !(Number.isFinite(rssi) && rssi >= -120 && rssi <= 0)) return;
   // The network's name, from bridges that send it. At most 32 bytes in
@@ -555,7 +555,7 @@ const CALL_STATES = new Set(['live', 'down', 'ended']);
  * again in answer to every `viewer-requested` while it is, which is what
  * lets a restarted server find out without waiting for a change.
  */
-function handleCallStatus({ deviceKey }, frame) {
+export function handleCallStatus({ deviceKey }, frame) {
   if (!CALL_STATES.has(frame.state)) return;
   const session = typeof frame.session === 'string' && frame.session.length <= 64 ? frame.session : null;
   sessions.doorbellStatus(deviceKey, { state: frame.state, session });

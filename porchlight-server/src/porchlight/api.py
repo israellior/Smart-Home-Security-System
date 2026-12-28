@@ -13,7 +13,7 @@ import httpx2
 import uvicorn
 from fastapi import FastAPI
 
-from porchlight import accounts, doorbells, events, liveview, notifications, removals, updates
+from porchlight import accounts, devicelink, doorbells, events, liveview, notifications, removals, updates
 from porchlight.shared import http, logs
 from porchlight.shared.doorbell_link import DoorbellLink
 from porchlight.shared.limits import RateLimits
@@ -21,7 +21,7 @@ from porchlight.shared.redis import News, Orders
 from porchlight.shared.resources import open_resources
 from porchlight.shared.settings import Settings, get_settings
 
-MODULES = (accounts, doorbells, events, liveview, notifications, removals, updates)
+MODULES = (accounts, devicelink, doorbells, events, liveview, notifications, removals, updates)
 
 
 def create_app(

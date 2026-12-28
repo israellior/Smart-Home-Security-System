@@ -64,9 +64,11 @@ resource "aws_iot_policy" "doorbell" {
 }
 
 # ---------------------------------------------------------------------
-# The inbox: everything the doorbells say, waiting for the API.
+# The inbox: everything the doorbells say, waiting for the server that
+# reads it - the Python worker (worker.tf), and Node until its
+# INBOX_READER says python (config.tf).
 #
-# A queue between IoT Core and the API, so neither has to be up when the
+# A queue between IoT Core and the servers, so neither has to be up when the
 # other is: what arrives during a deploy waits here instead of being
 # retried by the doorbell. Delivery is at-least-once - a message whose
 # handler crashes comes back after the visibility timeout - which the

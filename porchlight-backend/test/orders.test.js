@@ -44,6 +44,49 @@ test('anything that is not an order is dropped, saying why', () => {
   assert.ok(dropped(JSON.stringify({ order: 'forget-doorbell', doorbell: DOORBELL.slice(1) })));
 });
 
+// Module 8: what the Python server's inbox reader passes on.
+test('the inbox orders are read as they are', () => {
+  const read = (order) => readOrder(JSON.stringify(order)).order;
+  assert.deepEqual(read({ order: 'doorbell-presence', doorbell: DOORBELL, connected: true }), {
+    order: 'doorbell-presence',
+    doorbell: DOORBELL,
+    connected: true
+  });
+  assert.deepEqual(read({ order: 'doorbell-presence', doorbell: DOORBELL, connected: false }).connected, false);
+  assert.deepEqual(read({ order: 'link', doorbell: DOORBELL, rssi: -61, ssid: 'Home' }), {
+    order: 'link',
+    doorbell: DOORBELL,
+    rssi: -61,
+    ssid: 'Home'
+  });
+  assert.deepEqual(read({ order: 'link', doorbell: DOORBELL, rssi: null, ssid: null }), {
+    order: 'link',
+    doorbell: DOORBELL,
+    rssi: null,
+    ssid: null
+  });
+  assert.deepEqual(read({ order: 'call-status', doorbell: DOORBELL, state: 'live', session: 'abc' }), {
+    order: 'call-status',
+    doorbell: DOORBELL,
+    state: 'live',
+    session: 'abc'
+  });
+  assert.deepEqual(read({ order: 'call-status', doorbell: DOORBELL, state: 'ended', session: null }).session, null);
+});
+
+test('an inbox order needs every field, null where there is nothing', () => {
+  const dropped = (order) => readOrder(JSON.stringify(order)).dropped;
+  assert.equal(dropped({ order: 'doorbell-presence', doorbell: DOORBELL }), 'doorbell-presence without a connected');
+  assert.ok(dropped({ order: 'doorbell-presence', doorbell: DOORBELL, connected: 'true' }));
+  assert.ok(dropped({ order: 'doorbell-presence', doorbell: DOORBELL, connected: null }));
+  assert.equal(dropped({ order: 'link', doorbell: DOORBELL, rssi: -61 }), 'link without a ssid');
+  assert.ok(dropped({ order: 'link', doorbell: DOORBELL, rssi: '-61', ssid: null }));
+  assert.ok(dropped({ order: 'link', doorbell: DOORBELL, rssi: -61, ssid: 7 }));
+  assert.equal(dropped({ order: 'call-status', doorbell: DOORBELL, state: 'live' }), 'call-status without a session');
+  assert.ok(dropped({ order: 'call-status', doorbell: DOORBELL, state: null, session: null }));
+  assert.ok(dropped({ order: 'link', rssi: null, ssid: null }));
+});
+
 test('a reason has to fit in a close frame', () => {
   const withReason = (reason) => readOrder(JSON.stringify({ order: 'end-user', user: USER, reason }));
   assert.ok(withReason('').dropped);

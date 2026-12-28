@@ -3,10 +3,11 @@ the Activity list, an event raised in the app, saving and unsaving, a clip's
 playback link, the doorbell's clip upload (grant and confirm), and the
 hourly clean-up of what nobody saved.
 
-Still in Node: the doorbells' alerts that arrive through IoT Core (the inbox
-reader stores them, with the same rules as ingest here, and pushes them),
-and recordings made from the live view (they need the recording turn,
-which moves with Live view). The unread counts on the doorbell list are
+The doorbells' alerts that arrive through IoT Core came in module 8
+(_from_doorbell.py): the devicelink package's inbox reader hands them here,
+and they are stored by the same rules as ingest. Still in Node: recordings
+made from the live view (they need the recording turn, which moves with
+Live view). The unread counts on the doorbell list are
 counted here (`unread_counts`) and shown by Doorbells, which can't import
 this module (this one imports it), so api.py hands the counter over. A
 deleted doorbell's clips and events go through `forget_clips` and
@@ -28,6 +29,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from porchlight.events._bucket import ClipBucket
 from porchlight.events._clips import Clips
 from porchlight.events._events import Events
+from porchlight.events._from_doorbell import from_doorbell
 from porchlight.events._purge import forget_clips, forget_events
 from porchlight.events._retention import EVERY, FIRST_AFTER, sweep_if_ours
 from porchlight.events._routes import bucket as clip_bucket
@@ -55,4 +57,13 @@ async def unread_counts(
     return await Events(db).unread(marks)
 
 
-__all__ = ["ClipBucket", "clip_bucket", "forget_clips", "forget_events", "router", "start", "unread_counts"]
+__all__ = [
+    "ClipBucket",
+    "clip_bucket",
+    "forget_clips",
+    "forget_events",
+    "from_doorbell",
+    "router",
+    "start",
+    "unread_counts",
+]
