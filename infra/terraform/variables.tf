@@ -184,11 +184,13 @@ variable "accounts_to_python_percent" {
 variable "hardware_to_python_percent" {
   description = "The share of the doorbell's own calls (/self, /iot-certificate; 0-100) the load balancer sends to the Python server; the rest go to Node."
   type        = number
-  # Step 4, module 8: 0 while the Python server is tried through the test
-  # header, then 100. Either server may take any one request (the contract
-  # tests run them mixed). 0 is the way back while Node still has the
-  # routes (server.tf, hardware_routes).
-  default = 0
+  # Step 4, module 8: 0 while the Python server was tried through the test
+  # header (2026-12-28: the same 401s as Node on both, with and without a
+  # slash at the end, and with a made-up credential), then 100. Either
+  # server may take any one request (the contract tests run them mixed). 0
+  # is the way back while Node still has the routes (server.tf,
+  # hardware_routes).
+  default = 100
 
   validation {
     condition     = var.hardware_to_python_percent >= 0 && var.hardware_to_python_percent <= 100 && floor(var.hardware_to_python_percent) == var.hardware_to_python_percent
@@ -199,10 +201,11 @@ variable "hardware_to_python_percent" {
 variable "worker_copies" {
   description = "How many copies of the Python worker run (0-2): it reads the doorbells' messages and runs the update round."
   type        = number
-  # Step 4, module 8: 0 until it is released, then 1 beside Node's reader
-  # (each message is handled once, by either), then 1 alone once Node's
-  # inbox_reader says python. 0 is the way back while Node can still read.
-  default = 0
+  # Step 4, module 8: 0 until it was released, then 1 beside Node's reader
+  # from 2026-12-28 (each message is handled once, by either), then 1 alone
+  # once Node's inbox_reader says python. 0 is the way back while Node can
+  # still read.
+  default = 1
 
   validation {
     condition     = contains([0, 1, 2], var.worker_copies)
@@ -213,10 +216,10 @@ variable "worker_copies" {
 variable "inbox_reader" {
   description = "Who reads the doorbells' messages and runs the update round on the Node side: node (Node does, beside any worker) or python (Node leaves both to the Python worker). Node reads it when it starts."
   type        = string
-  # Step 4, module 8: node until the worker has run beside Node's reader,
-  # then python and a Node restart (config.tf, inbox_reader). node and a
-  # restart is the way back.
-  default = "node"
+  # Step 4, module 8: node until the worker had run beside Node's reader,
+  # then python and a Node restart (config.tf, inbox_reader) from
+  # 2026-12-29. node and a restart is the way back.
+  default = "python"
 
   validation {
     condition     = contains(["node", "python"], var.inbox_reader)
