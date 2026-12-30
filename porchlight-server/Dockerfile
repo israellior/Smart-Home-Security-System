@@ -12,7 +12,7 @@
 # tag moves, which is how security fixes still arrive.
 FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
 
-FROM python:3.15-slim-trixie@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f AS build
+FROM python:3.15-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS build
 
 COPY --from=uv /uv /usr/local/bin/uv
 # Bytecode compiled at build time, so a new copy starts without writing
@@ -33,7 +33,7 @@ RUN uv sync --locked --no-dev --no-editable
 
 # What runs: the same Python, plus the environment with the server
 # installed in it. No uv, no source tree, no build tools.
-FROM python:3.15-slim-trixie@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f
+FROM python:3.15-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 
 # Nothing here needs root. A compromised process that isn't root can't
 # rewrite its own code in the image.
