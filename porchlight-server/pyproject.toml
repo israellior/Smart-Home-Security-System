@@ -4,11 +4,11 @@ version = "0.1.0"
 description = "The Porchlight server: the api (HTTP and the browsers' socket) and the worker, from one codebase"
 requires-python = ">=3.15"
 dependencies = [
-    "boto3>=1.45.5",
-    "fastapi>=0.168.3",
+    "boto3>=1.45.8",
+    "fastapi>=0.168.5",
     "http-ece>=1.2.3",
     "httptools>=0.9.0",
-    "httpx2>=2.18.1",
+    "httpx2>=2.18.2",
     "pydantic-settings>=2.16.4",
     "pyjwt[crypto]>=2.15.1",
     "pymongo[aws]>=4.20.3",
