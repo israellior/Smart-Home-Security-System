@@ -1,7 +1,6 @@
 # Files that run on Linux keep LF on every checkout, including Windows
 # with core.autocrlf=true. A CRLF in a shell script is "$'\r': command
-# not found" - and user-data.sh is also hashed by Terraform, so a CRLF
-# checkout would read as a changed boot script and replace the server.
+# not found". (The Caddyfile is the contract tests' router's.)
 *.sh        text eol=lf
 *.py        text eol=lf
 *.tf        text eol=lf

@@ -1,8 +1,9 @@
 """Browsers' push subscriptions, in `pushsubscriptions`.
 
-Kept exactly as Node's model has them (models/PushSubscription.js), because
-Node's alert sender reads them until Events moves, and Node's account
-routes delete them until Accounts moves.
+Kept exactly as Node's model had them (models/PushSubscription.js): Node's
+alert sender read them until Events moved and its account routes deleted
+them until Accounts moved, and every browser that subscribed before is
+still in them, with Node's indexes (prepare).
 """
 
 from collections.abc import Sequence

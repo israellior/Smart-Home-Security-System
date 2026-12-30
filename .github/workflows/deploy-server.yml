@@ -3,8 +3,8 @@
 # another command.
 #
 # Runs on pushes to main that touch the server (not its contract tests),
-# and on demand. Like deploy-api.yml it holds no AWS keys: an OIDC token
-# for this run, accepted only from the `production` environment.
+# and on demand. It holds no AWS keys: an OIDC token for this run,
+# accepted only from the `production` environment.
 #
 # A release copies each service's newest task definition, changes only the
 # image, registers it and rolls the service onto it. Everything else in the
@@ -49,8 +49,8 @@ jobs:
       id-token: write # the OIDC token AWS trades for credentials
 
     steps:
-      # Pinned to commits, as in deploy-api.yml: this job holds credentials
-      # to production.
+      # Pinned to commits, not tags: a tag can be moved to different code,
+      # and this job holds credentials to production.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
@@ -141,9 +141,9 @@ jobs:
       - name: Check it from the outside
         if: steps.release.outputs.released == 'true'
         run: |
-          # Through the load balancer with the test header, which sends any
-          # request to Python. Only Python answers with X-Request-Id, so this
-          # shows the answer came from it and not from Node.
+          # Through the load balancer, as the app and the doorbells reach
+          # it. The server answers with X-Request-Id, so this shows the
+          # answer came from it and not from the load balancer alone.
           curl -fsS --retry 5 --retry-delay 3 --retry-all-errors -D headers.txt \
-            -H "X-Porchlight-Server: python" "${{ vars.API_URL }}/api/health"
+            "${{ vars.API_URL }}/api/health"
           grep -qi '^x-request-id:' headers.txt

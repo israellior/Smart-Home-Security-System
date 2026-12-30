@@ -12,9 +12,8 @@
 # - The deploy workflow (.github/workflows/deploy-server.yml): the image,
 #   released with the api's.
 #
-# Node reads the inbox and runs the round too, until its INBOX_READER
-# says python (config.tf). With both reading, each message is still
-# handled once: SQS hands it to one of them.
+# It is the inbox's only reader: Node read it too until 2026-12-29. With
+# two copies, each message is still handled once: SQS hands it to one.
 #
 # About $11 a month for one copy: 0.25 vCPU and 0.5 GB on Graviton
 # ($7.21) and its public IPv4 address ($3.65). Nothing at 0 copies.
@@ -57,10 +56,10 @@ resource "aws_iam_role_policy" "worker_task" {
     Version = "2012-10-17"
     Statement = [
       {
-        # As Node's (iam.tf): take a message, delete it once handled, or
-        # change how long it stays hidden - zero to hand it back, the rest
-        # of a disconnect's settling time to put it off. Not SendMessage:
-        # only IoT Core puts messages in.
+        # Take a message, delete it once handled, or change how long it
+        # stays hidden - zero to hand it back, the rest of a disconnect's
+        # settling time to put it off. Not SendMessage: only IoT Core puts
+        # messages in.
         Sid      = "ReadDeviceInbox"
         Effect   = "Allow"
         Action   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility"]
@@ -181,7 +180,7 @@ resource "aws_ecs_task_definition" "worker" {
       { name = "STORAGE_BUCKET", value = aws_s3_bucket.storage.bucket },
       { name = "AWS_REGION", value = var.region },
       # Redis (redis.tf), signed in to as porchlight-worker with the task
-      # role: the live news, Node's orders and the round's lease.
+      # role: the live news, the orders and the round's lease.
       { name = "REDIS_URL", value = "rediss://${aws_elasticache_user.worker.user_name}@${local.redis_url}" },
       { name = "REDIS_IAM_CACHE", value = aws_elasticache_serverless_cache.main.name },
       # Where it answers the doorbells, and where it reads them.

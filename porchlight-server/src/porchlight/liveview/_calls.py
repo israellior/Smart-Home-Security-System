@@ -8,8 +8,7 @@ what the change said to do. Nothing slow happens under the lock: KVS, the
 doorbell and the screens are reached after it.
 
 Also the doorbell's side: what it says about its call (`call-status`,
-through the worker's inbox reader). Node's screens until the switch still
-hear it as an order (module 8); the copies keep it here.
+through the worker's inbox reader), kept here for every copy.
 """
 
 import logging

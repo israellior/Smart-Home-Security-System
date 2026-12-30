@@ -43,12 +43,12 @@ log = logging.getLogger(__name__)
 
 NEWS_CHANNEL = "porchlight:browsers"
 """Where live news is published, as `{"doorbell": "<id>", "frame": {...}}`.
-Every copy listens, and passes it to its screens (the screens package); so
-does Node, until it stops, for the screens still on it (src/signaling/news.js)."""
+Every copy listens, and passes it to its screens (the screens package), as
+Node did for its own until 2026-12-30 (src/signaling/news.js)."""
 
 ORDERS_CHANNEL = "porchlight:orders"
 """Where orders are published, as `{"order": "<name>", ...}`. Every copy
-carries out those for its screens, as Node does for its own until it stops
+carries out those for its screens, as Node did for its own until 2026-12-30
 (src/signaling/orders.js)."""
 
 MAX_MESSAGE_BYTES = 64 * 1024

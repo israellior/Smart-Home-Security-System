@@ -710,7 +710,7 @@ def test_cognito_failing_deletes_nothing_here(
     assert f"Could not delete {person}'s Cognito identities" in caplog.text
 
 
-# The orders, as Node reads them (porchlight-backend's test/orders.test.js)
+# The orders, as Node read them (porchlight-backend's test/orders.test.js, until 2026-12-30)
 
 
 def test_the_orders_on_the_channel() -> None:

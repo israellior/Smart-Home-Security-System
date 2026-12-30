@@ -14,8 +14,8 @@ Delivery is at least once. A message is deleted once it has been handled,
 and one that wasn't comes back after the queue's visibility timeout, so
 every handler is safe to run twice: the doorbell resends an alert nobody
 acknowledged anyway. Every copy reads the same queue, and SQS hands each
-message to one of them; nothing here needs to know how many there are, and
-for a while Node reads it too (module 8's switch).
+message to one of them; nothing here needs to know how many there are.
+(Node read it too, until module 8's switch on 2026-12-29.)
 
 The reader is a Mediator (GoF): it knows which module each kind of message
 belongs to, and the modules know nothing of the queue or of each other.

@@ -1,17 +1,18 @@
 # porchlight-server
 
-The Python rewrite of the Porchlight backend. It replaces
-`porchlight-backend` (Node) route by route, behind a load balancer that sends
-each route to whichever server owns it. The doorbell doesn't change.
+The Porchlight backend: the API, the worker and the doorbell factory. It
+is the Python rewrite of `porchlight-backend` (Node), which it replaced
+route by route behind the load balancer, nine modules from 2026-12-20 to
+2026-12-30, when Node was switched off. The doorbell didn't change.
 
 ## Projects
 
 | Project | What it is |
 | --- | --- |
 | this folder | the server: one codebase and one image, which runs as the **api** (HTTP, and the browsers' socket) or the **worker** (the doorbells' inbox and the update round) |
-| [`contract-tests`](contract-tests/README.md) | black-box tests of the API, run against Node alone or against both servers behind a router, as production will be during the move |
+| [`contract-tests`](contract-tests/README.md) | black-box tests of the API, run against this server behind a router that stands in for the load balancer (during the move, against Node alone and against both) |
 
-Nine modules have moved, or are moving:
+The nine modules, in the order they moved:
 
 - **Notifications** (`/api/push/*`): the browsers' push subscriptions and
   the test notification.
@@ -37,8 +38,7 @@ Nine modules have moved, or are moving:
   through to the doorbell and is never stored or logged. What the doorbell
   answers (its progress, the networks it sees, how the move goes) and the
   nightly update round came with the doorbell's messages. The start of an
-  update is claimed in the write, as Node claims it, since Node's round may
-  still run.
+  update is claimed in the write, as Node claimed it.
 - **Doorbells** (`/api/devices`, `/api/devices/claim`, `/api/devices/join`,
   a doorbell's details and settings, `/preferences`, `/seen`,
   `/share-code`, `/members`): the app's main screen. The list with what's
@@ -54,9 +54,8 @@ Nine modules have moved, or are moving:
   stream); removing someone, or leaving; who you are and your name;
   signing out everywhere; and deleting the account, with the doorbells you
   own. The screens that should go are closed by an order over Redis,
-  which every copy of this server carries out for its own, and Node for
-  its own until it stops. The work that crosses modules is the `removals`
-  package's.
+  which every copy carries out for its own. The work that crosses modules
+  is the `removals` package's.
 - **The doorbell's messages, the update round and the doorbell's own
   calls** (the worker; `GET /api/devices/{id}/self`,
   `POST /api/devices/{id}/iot-certificate`): what the doorbells say through
@@ -70,12 +69,8 @@ Nine modules have moved, or are moving:
   doorbell's own two calls: what it is, and a certificate for its own key,
   at most one every ten minutes, with its live video channel and stream
   made after the answer when it has none. A doorbell's presence, its Wi-Fi
-  signal and the live view's call status are kept and told to this
-  server's screens, and passed to Node over Redis for its own screens
-  until it stops. Node reads the inbox too until
-  its `INBOX_READER` says `python`; with both reading, each message is
-  handled once, by either. The work that crosses modules is the
-  `devicelink` package's.
+  signal and the live view's call status are kept and told to the
+  screens. The work that crosses modules is the `devicelink` package's.
 - **The screens and the live view** (`/signal`,
   `/api/devices/{id}/live`, `/talk`, `/record`, `/recordings...`): the
   browsers' socket, which carries the news out and a viewer's `watching`
@@ -91,17 +86,16 @@ Nine modules have moved, or are moving:
   second by whichever copy holds the sweep's lease. The work that crosses
   modules is the `screens` package's.
 
-Under them is what every module will share:
+Under them is what every module shares:
 
-- sign-in, with Cognito access tokens checked the way Node checks them;
-- the database, the same MongoDB/DocumentDB as Node's, with documents
-  shaped like Node's;
+- sign-in, with Cognito access tokens checked the way Node checked them;
+- the database, the same MongoDB/DocumentDB Node used, with documents
+  shaped as Node's Mongoose wrote them, and the indexes it made;
 - rate limits, kept in that database so that every copy counts together;
 - Redis, for live news to the browsers (`porchlight:browsers`, heard by
-  every copy and by Node, each passing it to the screens it holds), for
-  orders (`porchlight:orders`: close a member's or a person's screens,
-  forget a deleted doorbell's call and link, and, for Node's screens until
-  it stops, a doorbell's presence, signal and call status), for what lasts
+  every copy, each passing it to the screens it holds), for orders
+  (`porchlight:orders`: close a member's or a person's screens, forget a
+  deleted doorbell's call and link), for what lasts
   as long as a connection (`shared/state.py`: values with a lifetime, a
   lock per doorbell, the due list and the marks) and for leases, so that
   one copy does a job meant to be done once. In AWS it signs in with the task role,
@@ -111,10 +105,10 @@ Under them is what every module will share:
   clean-up, the update round), finished or stopped cleanly at shutdown;
 - JSON logs with a request id;
 - what every answer shares: errors as `{"error": "..."}`, the security
-  headers Caddy adds in front of Node, CORS for the app, and a 100 KB limit
-  on bodies.
-
-Each other module's routes arrive when the module moves from Node.
+  headers Caddy added in front of Node, CORS for the app, and a 100 KB limit
+  on bodies;
+- the doorbell factory, `porchlight mint` (below), the only place a
+  doorbell's credential is made.
 
 ## Tools
 
@@ -141,7 +135,7 @@ running copy of the api through ECS Exec (`infra/README.md`, step 10). It
 needs `MONGODB_URI`, `CLAIM_CODE_PEPPER` and the address the doorbells call
 (`PUBLIC_API_URL`, or `--url`).
 
-Settings come from the environment, with Node's names where Node has the same
+Settings come from the environment, with Node's names where Node had the same
 setting (see `src/porchlight/shared/settings.py`). Both need
 `MONGODB_URI`. Everything else has a default or is optional:
 
@@ -191,8 +185,8 @@ on a laptop. CI sets `PORCHLIGHT_TEST_REQUIRE_MONGODB=1`, so there they fail
 instead. Three tests go through a real Redis, the bench's (`127.0.0.1:26379`)
 or `PORCHLIGHT_TEST_REDIS_URL`, and are skipped without one
 (`PORCHLIGHT_TEST_REQUIRE_REDIS=1` fails them instead); the rest hear live
-news in memory. The AWS pass is checked against one Node's tests hold too
-(`test/awsPass.test.js`), so the two servers sign the same way. Nothing in the tests reaches the internet: Cognito and the
+news in memory. The AWS pass is checked against one Node's tests held
+(`test/awsPass.test.js`), from when the two servers signed the same way. Nothing in the tests reaches the internet: Cognito and the
 push services are fakes, a delivered notification is decrypted the way a
 browser would decrypt it, the clips' bucket is held in memory, and the
 calls that retire a certificate, delete a video channel or delete a person
@@ -235,8 +229,8 @@ Where a design pattern fits, the docstring names it:
 - web push is a Facade over encryption, VAPID and the HTTP call;
 - live news is the Observer pattern across processes: a module says what
   happened, and whoever holds the browsers' sockets passes it on;
-- an order to Node is a Command: a small object naming what to do, carried
-  over Redis;
+- an order is a Command: a small object naming what to do, carried over
+  Redis to every copy;
 - `removals` is a Mediator: deleting a doorbell or an account goes through
   each module's own part (a Facade, `Purge`), so no module reaches into
   another to delete;
@@ -269,49 +263,37 @@ CI builds it for arm64 (Graviton), the architecture it will run on. It runs
 as an unprivileged user, holds no source or build tools, and stops cleanly on
 SIGTERM, the way ECS stops a task. Open requests get 20 seconds to finish;
 the worker takes no more messages and finishes those in hand.
-It also carries AWS's CA bundle for DocumentDB's TLS (`certs/`), at the same
-path as in Node's image, so both servers use the one `MONGODB_URI`.
+It also carries AWS's CA bundle for DocumentDB's TLS (`certs/`), at the
+path Node's image had it, so `MONGODB_URI` stayed the same.
 
 ## In production
 
 The api runs on ECS Fargate (arm64, 0.25 vCPU and 0.5 GB), 1 to 3 copies on
-CPU, behind the same load balancer as Node (`infra/terraform/server.tf`).
-Until a module moves, only requests with the header `X-Porchlight-Server:
-python` reach it, so it can be tried in production first:
+CPU, behind the load balancer (`infra/terraform/server.tf`), whose HTTPS
+listener sends it everything. An answer with `X-Request-Id` is the
+server's:
 
 ```sh
-curl -i -H "X-Porchlight-Server: python" https://api.porchl.stream/api/health
+curl -i https://api.porchl.stream/api/health
 ```
-
-An answer with `X-Request-Id` is Python's; Node sends no such header.
 
 The worker runs as its own service (`infra/terraform/worker.tf`), the same
 image with the command `worker`: no port, no load balancer, nothing let in.
-`worker_copies` (Terraform) says how many copies run, 0 until it is
-trusted; one is plenty, and the update round is done by whichever copy
-holds its lease. Node reads the inbox and runs the round as well until
-`inbox_reader` (Terraform, Node's `INBOX_READER`) says `python` and Node
-restarts.
+`worker_copies` (Terraform) says how many copies run; one is plenty, and
+the update round is done by whichever copy holds its lease. Nothing else
+reads the inbox.
 
-A module that has moved gets a rule of its own. Notifications' routes,
-`/api/push/*`, go to Python in the share `push_to_python_percent` sets
-(Terraform), and to Node otherwise. Node keeps those routes until the move
-is trusted: setting the share to 0 and applying is the way back, in
-seconds. Updates' catalogue, `/api/releases` and `/api/releases/*`, works
-the same way with `releases_to_python_percent`, which is 0 or 100, as do
-Events' routes with `events_to_python_percent`, Faces' with
-`faces_to_python_percent`, the doorbell commands' with
-`commands_to_python_percent`, Doorbells' with
-`doorbells_to_python_percent`, deleting, removing and the account with
-`accounts_to_python_percent`, the doorbell's own calls with
-`hardware_to_python_percent`, and the screens and the live view with
-`screens_to_python_percent`. That one is 0 or 100 and nothing between:
-each server keeps its own calls and turns, so a split would show two. The
-ALB keeps an open socket where it opened, so after a switch Node is
-restarted and the app's screens reconnect to the new owner. Doorbells' rules are regular expressions,
-since `/api/devices/*` would also take the doorbell's own calls and the
-live view. A doorbell's own path goes to Python for GET and
-PATCH by Doorbells' rule, and for DELETE by module 7's.
+The doorbell factory runs by hand inside a running copy of the api, through
+ECS Exec (`infra/README.md`, step 10), where its settings already are. The
+service allows ECS Exec, the cluster logs nothing of a session (a mint
+prints a credential), and three folders for ECS Exec's agent are writable
+under the read-only root.
+
+During the move each module had a listener rule, sending its paths to
+Python in a share Terraform set (`*_to_python_percent`) and the rest to
+Node, with a test header (`X-Porchlight-Server: python`) to try a module
+in production before it moved. They went with Node on 2026-12-30;
+`docs/backend-rewrite-plan.md` has their story.
 
 - **Releases** are `.github/workflows/deploy-server.yml`, on every push to
   `main` that touches this folder (not the contract tests). It builds the
@@ -323,10 +305,10 @@ PATCH by Doorbells' rule, and for DELETE by module 7's.
   the next release (or "Run workflow").
 - **Settings** come from the task definition: plain values from Terraform,
   and `MONGODB_URI`, the VAPID pair, `RELEASE_TOKEN`, the storage key and
-  `CLAIM_CODE_PEPPER` from Node's own SSM parameters. In the bucket, the task role may sign
+  `CLAIM_CODE_PEPPER` from the hand-put SSM parameters (Node's, kept). In the bucket, the task role may sign
   uploads to and read `releases/`, and read, write and delete `pending/`,
   `clips/` and `faces/`, and nothing else in it. In IoT Core it may publish
-  only to a doorbell's down topics for the commands that have moved:
+  only to a doorbell's down topics for its commands:
   `faces-sync`, `update`, `wifi-scan`, `wifi-join`, `removed`,
   `viewer-requested` and `call-end`. It may
   sign a doorbell's certificate from the doorbell's own request, make its
@@ -348,11 +330,11 @@ PATCH by Doorbells' rule, and for DELETE by module 7's.
   `worker/...`. The ALB's trace id is
   used when there is one, so a request can be followed from the ALB's logs.
   The ALB's own health checks are left out unless one fails, as Caddy
-  leaves them out of Node's log. The HTTP client logs only warnings: its
+  left them out of Node's log. The HTTP client logs only warnings: its
   line for each request has the full URL, and a push endpoint names one
   browser.
 - **The database login** is the task role, `porchlight-server-task` (the
-  worker's, `porchlight-worker-task`), through MONGODB-AWS, as Node logs in
+  worker's, `porchlight-worker-task`), through MONGODB-AWS, as Node logged in
   with its instance role. DocumentDB needs a user for each role, made once
   with the admin login:
 

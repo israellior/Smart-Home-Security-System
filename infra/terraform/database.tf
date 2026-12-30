@@ -36,22 +36,14 @@ resource "aws_subnet" "private_b" {
   tags              = { Name = "porchlight-prod-private-b" }
 }
 
+# Its rules are the server's and the worker's (server.tf and worker.tf,
+# docdb_from_*), by security group rather than address: a copy that is
+# replaced keeps its group, and with it its access. No egress rules at all
+# - the database never opens a connection of its own.
 resource "aws_security_group" "docdb" {
   name        = "porchlight-docdb"
   description = "DocumentDB: only the API server may connect"
   vpc_id      = aws_vpc.main.id
-}
-
-# The one rule. The source is the API server's security group rather
-# than an address: an instance that is replaced keeps the same group, and
-# with it its access. No egress rules at all - the database never opens a
-# connection of its own.
-resource "aws_vpc_security_group_ingress_rule" "docdb_from_api" {
-  security_group_id            = aws_security_group.docdb.id
-  referenced_security_group_id = aws_security_group.api.id
-  ip_protocol                  = "tcp"
-  from_port                    = 27017
-  to_port                      = 27017
 }
 
 # Which subnets DocumentDB may place the cluster in.

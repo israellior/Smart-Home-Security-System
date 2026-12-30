@@ -27,14 +27,13 @@ locals {
   app_param_arn  = "arn:aws:ssm:${var.region}:${local.account_id}:parameter${local.param_prefix}/app"
   server_secrets = [
     "MONGODB_URI", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "RELEASE_TOKEN",
-    # The storage user's key (iam.tf), Node's, for the faces' two-hour
-    # photo links only: everything else signs with the task role.
+    # The storage user's key (iam.tf), for the two-hour links only:
+    # everything else signs with the task role.
     "STORAGE_ACCESS_KEY_ID", "STORAGE_SECRET_ACCESS_KEY",
-    # The key claim codes are hashed with, Node's: a code printed on
-    # hardware must match whichever server checks it.
+    # The key claim codes are hashed with (Node's, kept): every code
+    # printed on hardware so far was hashed under it.
     "CLAIM_CODE_PEPPER",
   ]
-  server_test_hdr = "X-Porchlight-Server"
   # Where ECS Exec's agent writes inside a copy (the factory, below), by
   # the task's own volume names.
   server_exec_folders = {
@@ -476,7 +475,7 @@ resource "aws_vpc_security_group_egress_rule" "alb_to_server" {
   to_port                      = local.server_port
 }
 
-# The database's second rule, beside the Node server's (database.tf).
+# The database's rule for the api (database.tf); the worker has its own.
 resource "aws_vpc_security_group_ingress_rule" "docdb_from_server" {
   security_group_id            = aws_security_group.docdb.id
   referenced_security_group_id = aws_security_group.server.id
@@ -517,429 +516,11 @@ resource "aws_lb_target_group" "server" {
   tags = { Name = local.server_name }
 }
 
-# The dark launch: with this header, any request goes to Python, so a
-# module can be tried in production before it moves. Not a secret and not
-# a security boundary - Python checks sign-ins as Node does, and answers
-# 404 for routes it doesn't have.
-resource "aws_lb_listener_rule" "server_by_header" {
-  listener_arn = aws_lb_listener.https.arn
-  priority     = 10
-
-  condition {
-    http_header {
-      http_header_name = local.server_test_hdr
-      values           = ["python"]
-    }
-  }
-
-  action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.server.arn
-  }
-}
-
-# Notifications, the first module to move (step 4, phase D): this share of
-# /api/push/* goes to Python, the rest to Node, request by request (no
-# stickiness: the routes keep nothing between requests, and both servers
-# read and write the same subscriptions). Node keeps its push routes until
-# the move is trusted, so the way back is push_to_python_percent = 0 and
-# an apply, which takes effect within seconds.
-#
-# The ALB doesn't fail over between weighted groups: a share whose group
-# has no healthy copy fails until ECS replaces it (~1 minute; the
-# server_unhealthy alarm). At 100 that's the one copy, as Node is one
-# server.
-resource "aws_lb_listener_rule" "push_routes" {
-  listener_arn = aws_lb_listener.https.arn
-  priority     = 20
-
-  condition {
-    path_pattern {
-      values = ["/api/push/*"]
-    }
-  }
-
-  action {
-    type = "forward"
-    forward {
-      target_group {
-        arn    = aws_lb_target_group.server.arn
-        weight = var.push_to_python_percent
-      }
-      target_group {
-        arn    = aws_lb_target_group.node.arn
-        weight = 100 - var.push_to_python_percent
-      }
-      # As AWS stores it when off, so the plan stays clean.
-      stickiness {
-        enabled  = false
-        duration = 1
-      }
-    }
-  }
-}
-
-# Updates' catalogue, the second module to move (step 4, module 2): the
-# build machine's publishing and the app's latest release. Publishing is
-# a few requests a month, so no split to watch: 0 or 100. Node keeps its
-# release routes until the move is trusted, so the way back is
-# releases_to_python_percent = 0 and an apply. A doorbell's update
-# (/api/devices/:id/update) stays with Node, as the rest of the rollout.
-resource "aws_lb_listener_rule" "release_routes" {
-  listener_arn = aws_lb_listener.https.arn
-  priority     = 30
-
-  condition {
-    path_pattern {
-      values = ["/api/releases", "/api/releases/*"]
-    }
-  }
-
-  action {
-    type = "forward"
-    forward {
-      target_group {
-        arn    = aws_lb_target_group.server.arn
-        weight = var.releases_to_python_percent
-      }
-      target_group {
-        arn    = aws_lb_target_group.node.arn
-        weight = 100 - var.releases_to_python_percent
-      }
-      # As AWS stores it when off, so the plan stays clean.
-      stickiness {
-        enabled  = false
-        duration = 1
-      }
-    }
-  }
-}
-
-# Events, the third module (step 4, module 3): the doorbell's events and
-# clip uploads, and the app's event list, saving and playback. The rest of
-# /api/devices/* (the doorbells themselves, recordings, the rollout) stays
-# with Node.
-resource "aws_lb_listener_rule" "event_routes" {
-  listener_arn = aws_lb_listener.https.arn
-  priority     = 40
-
-  condition {
-    path_pattern {
-      values = ["/api/devices/*/events", "/api/devices/*/events/*", "/api/clips/*"]
-    }
-  }
-
-  action {
-    type = "forward"
-    forward {
-      target_group {
-        arn    = aws_lb_target_group.server.arn
-        weight = var.events_to_python_percent
-      }
-      target_group {
-        arn    = aws_lb_target_group.node.arn
-        weight = 100 - var.events_to_python_percent
-      }
-      # As AWS stores it when off, so the plan stays clean.
-      stickiness {
-        enabled  = false
-        duration = 1
-      }
-    }
-  }
-}
-
-# The faces, the fourth module (step 4, module 4): the people a doorbell
-# knows and their photos. The doorbell's side of it (its hello, its
-# verdicts) comes through the inbox, which the Python worker reads since
-# module 8 (worker.tf), or Node until its INBOX_READER says python.
-resource "aws_lb_listener_rule" "face_routes" {
-  listener_arn = aws_lb_listener.https.arn
-  priority     = 50
-
-  condition {
-    path_pattern {
-      values = ["/api/devices/*/faces", "/api/devices/*/faces/*"]
-    }
-  }
-
-  action {
-    type = "forward"
-    forward {
-      target_group {
-        arn    = aws_lb_target_group.server.arn
-        weight = var.faces_to_python_percent
-      }
-      target_group {
-        arn    = aws_lb_target_group.node.arn
-        weight = 100 - var.faces_to_python_percent
-      }
-      # As AWS stores it when off, so the plan stays clean.
-      stickiness {
-        enabled  = false
-        duration = 1
-      }
-    }
-  }
-}
-
-# Asking the doorbell to do something, the fifth module (step 4, module
-# 5): Update now, and scanning for and joining a network. What the
-# doorbell answers comes through the inbox (worker.tf). `/*` also takes a
-# slash at the end, which both servers allow.
-resource "aws_lb_listener_rule" "command_routes" {
-  listener_arn = aws_lb_listener.https.arn
-  priority     = 60
-
-  condition {
-    path_pattern {
-      values = [
-        "/api/devices/*/update", "/api/devices/*/update/*",
-        "/api/devices/*/wifi", "/api/devices/*/wifi/*",
-      ]
-    }
-  }
-
-  action {
-    type = "forward"
-    forward {
-      target_group {
-        arn    = aws_lb_target_group.server.arn
-        weight = var.commands_to_python_percent
-      }
-      target_group {
-        arn    = aws_lb_target_group.node.arn
-        weight = 100 - var.commands_to_python_percent
-      }
-      # As AWS stores it when off, so the plan stays clean.
-      stickiness {
-        enabled  = false
-        duration = 1
-      }
-    }
-  }
-}
-
-# The app's main screen, the sixth module (step 4, module 6): the list,
-# adding, claiming, joining, a doorbell's details and settings, a
-# person's notification settings and seen mark, the share code and the
-# members list. Regular expressions, because `*` can't tell these paths
-# from the others: /api/devices/* also covers the doorbell's own /self
-# and /iot-certificate (rule 90) and the live view (Node's). Each one
-# allows a slash at the end, as both servers do.
-resource "aws_lb_listener_rule" "doorbell_routes" {
-  listener_arn = aws_lb_listener.https.arn
-  priority     = 70
-
-  condition {
-    path_pattern {
-      regex_values = [
-        "^/api/devices/?$",
-        "^/api/devices/(claim|join)/?$",
-        "^/api/devices/[^/]+/(preferences|seen|share-code|members)/?$",
-      ]
-    }
-  }
-
-  action {
-    type = "forward"
-    forward {
-      target_group {
-        arn    = aws_lb_target_group.server.arn
-        weight = var.doorbells_to_python_percent
-      }
-      target_group {
-        arn    = aws_lb_target_group.node.arn
-        weight = 100 - var.doorbells_to_python_percent
-      }
-      # As AWS stores it when off, so the plan stays clean.
-      stickiness {
-        enabled  = false
-        duration = 1
-      }
-    }
-  }
-}
-
-# A doorbell's own path: its details (GET) and settings (PATCH). DELETE
-# is module 7's rule, below. Not OPTIONS: Node answers the browser's
-# preflight for the path, as both allow the same.
-resource "aws_lb_listener_rule" "doorbell_details" {
-  listener_arn = aws_lb_listener.https.arn
-  priority     = 71
-
-  condition {
-    path_pattern {
-      regex_values = ["^/api/devices/[^/]+/?$"]
-    }
-  }
-
-  condition {
-    http_request_method {
-      values = ["GET", "PATCH"]
-    }
-  }
-
-  action {
-    type = "forward"
-    forward {
-      target_group {
-        arn    = aws_lb_target_group.server.arn
-        weight = var.doorbells_to_python_percent
-      }
-      target_group {
-        arn    = aws_lb_target_group.node.arn
-        weight = 100 - var.doorbells_to_python_percent
-      }
-      stickiness {
-        enabled  = false
-        duration = 1
-      }
-    }
-  }
-}
-
-# Deleting a doorbell and removing someone from one (step 4, module 7):
-# DELETE only, on a doorbell's own path and on a member's. The Python
-# server asks Node, over Redis, to close the live connections Node still
-# holds. OPTIONS stays with Node, as for rule 71.
-resource "aws_lb_listener_rule" "removal_routes" {
-  listener_arn = aws_lb_listener.https.arn
-  priority     = 72
-
-  condition {
-    path_pattern {
-      regex_values = [
-        "^/api/devices/[^/]+/?$",
-        "^/api/devices/[^/]+/members/[^/]+/?$",
-      ]
-    }
-  }
-
-  condition {
-    http_request_method {
-      values = ["DELETE"]
-    }
-  }
-
-  action {
-    type = "forward"
-    forward {
-      target_group {
-        arn    = aws_lb_target_group.server.arn
-        weight = var.accounts_to_python_percent
-      }
-      target_group {
-        arn    = aws_lb_target_group.node.arn
-        weight = 100 - var.accounts_to_python_percent
-      }
-      stickiness {
-        enabled  = false
-        duration = 1
-      }
-    }
-  }
-}
-
-# The account (module 7): who you are, your name, signing out everywhere
-# and deleting the account. Every method: the paths are only these.
-resource "aws_lb_listener_rule" "account_routes" {
-  listener_arn = aws_lb_listener.https.arn
-  priority     = 80
-
-  condition {
-    path_pattern {
-      regex_values = ["^/api/auth/(me|sign-out-everywhere)/?$"]
-    }
-  }
-
-  action {
-    type = "forward"
-    forward {
-      target_group {
-        arn    = aws_lb_target_group.server.arn
-        weight = var.accounts_to_python_percent
-      }
-      target_group {
-        arn    = aws_lb_target_group.node.arn
-        weight = 100 - var.accounts_to_python_percent
-      }
-      stickiness {
-        enabled  = false
-        duration = 1
-      }
-    }
-  }
-}
-
-# The doorbell's own calls (module 8): what it is (/self), and its
-# certificate in exchange for its credential (/iot-certificate). Every
-# method: the paths are only these, and the doorbell is no browser.
-resource "aws_lb_listener_rule" "hardware_routes" {
-  listener_arn = aws_lb_listener.https.arn
-  priority     = 90
-
-  condition {
-    path_pattern {
-      regex_values = ["^/api/devices/[^/]+/(self|iot-certificate)/?$"]
-    }
-  }
-
-  action {
-    type = "forward"
-    forward {
-      target_group {
-        arn    = aws_lb_target_group.server.arn
-        weight = var.hardware_to_python_percent
-      }
-      target_group {
-        arn    = aws_lb_target_group.node.arn
-        weight = 100 - var.hardware_to_python_percent
-      }
-      stickiness {
-        enabled  = false
-        duration = 1
-      }
-    }
-  }
-}
-
-# The screens and the live view (module 9): the browsers' socket (/signal),
-# the way in to a doorbell's call, the talk and recording turns, and the
-# recordings made from the live view. All or none: the call and the turns
-# live with the screens, and Node and Python don't share theirs. The ALB
-# keeps a socket on the server it opened on, whatever the weights after.
-resource "aws_lb_listener_rule" "screens_routes" {
-  listener_arn = aws_lb_listener.https.arn
-  priority     = 100
-
-  condition {
-    path_pattern {
-      regex_values = [
-        "^/signal/?$",
-        "^/api/devices/[^/]+/(live|talk|record|recordings)(/.*)?$",
-      ]
-    }
-  }
-
-  action {
-    type = "forward"
-    forward {
-      target_group {
-        arn    = aws_lb_target_group.server.arn
-        weight = var.screens_to_python_percent
-      }
-      target_group {
-        arn    = aws_lb_target_group.node.arn
-        weight = 100 - var.screens_to_python_percent
-      }
-      stickiness {
-        enabled  = false
-        duration = 1
-      }
-    }
-  }
-}
+# No listener rules: the HTTPS listener's default action sends everything
+# here (loadbalancer.tf). In step 4 a rule per module sent its paths here,
+# a share at a time, and the rest to Node, and a test header sent anything
+# here ahead of its move (X-Porchlight-Server: python); all went with Node
+# on 2026-12-30.
 
 # ---------------------------------------------------------------------
 # The service
@@ -1029,12 +610,12 @@ resource "aws_ecs_task_definition" "server" {
       { name = "REDIS_URL", value = "rediss://${aws_elasticache_user.server.user_name}@${local.redis_url}" },
       { name = "REDIS_IAM_CACHE", value = aws_elasticache_serverless_cache.main.name },
       # IoT Core's data endpoint, through which the server tells a
-      # doorbell things (the faces' list): the one Node reads from SSM.
+      # doorbell things (the faces' list, the commands; config.tf).
       { name = "IOT_DATA_ENDPOINT", value = data.aws_iot_endpoint.data.endpoint_address },
       # The one IoT policy a doorbell's new certificate gets (iot.tf), by
-      # name from the resource, as Node's (config.tf).
+      # name from the resource.
       { name = "IOT_DEVICE_POLICY", value = aws_iot_policy.doorbell.name },
-      # Live video's two settings, as Node's (config.tf): with both, deleting
+      # Live video's two settings (config.tf): with both, deleting
       # a doorbell deletes its KVS channel and stream too.
       { name = "VIDEO_CREDENTIALS_ENDPOINT", value = data.aws_iot_endpoint.credentials.endpoint_address },
       { name = "VIDEO_ROLE_ALIAS", value = aws_iot_role_alias.doorbell_video.alias },
@@ -1044,9 +625,9 @@ resource "aws_ecs_task_definition" "server" {
       { name = "PUBLIC_API_URL", value = "https://${local.api_host}" },
     ]
 
-    # The Node API's own parameters, the same values: one database URI
-    # (it carries no password: the login is the task role), and the one
-    # VAPID pair every browser subscribed with.
+    # The hand-put parameters (config.tf), Node's until 2026-12-30: one
+    # database URI (it carries no password: the login is the task role),
+    # and the one VAPID pair every browser subscribed with.
     secrets = [for name in local.server_secrets : { name = name, valueFrom = "${local.app_param_arn}/${name}" }]
 
     logConfiguration = {
@@ -1106,7 +687,7 @@ resource "aws_ecs_service" "server" {
   }
 
   # The target group must be attached to the ALB before a service can use it.
-  depends_on = [aws_lb_listener_rule.server_by_header]
+  depends_on = [aws_lb_listener.https]
 }
 
 # Between 1 and 3 copies, on CPU. One is plenty today; this is the

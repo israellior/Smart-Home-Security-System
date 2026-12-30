@@ -1,8 +1,8 @@
 """What every HTTP answer shares, whichever module gives it.
 
 - Errors are {"error": "..."}, the shape Node gives and the app reads.
-- The security headers that Caddy adds in front of Node today. A load
-  balancer adds none, so the server adds them itself.
+- The security headers Caddy added in front of Node. A load balancer adds
+  none, so the server adds them itself.
 - CORS: the app's origin may call the API, as Node's cors() allows.
 - A limit on the size of a request's body, as Node's express.json() has,
   and a larger one where a route takes more (a face's photo).

@@ -9,9 +9,9 @@ document (services/updates/index.js):
 
 Every step since module 8: the start (Update now, and the round's 3 a.m.
 offers: _offer.py), the doorbell's reports and hello (_reports.py), and the
-round's trials and updates gone quiet (_round.py). Until Node's own round
-is switched off, both servers start updates, so the start is claimed in the
-write itself, as Node claims it: an update in flight or on trial is never
+round's trials and updates gone quiet (_round.py). The start is claimed in
+the write itself, as Node claimed it while both servers ran a round: an
+update in flight or on trial is never
 replaced, and the round and someone pressing Update now at the same moment
 can't both send one. Each later step is matched in its write on the state
 it moves on from, so two readers of the same news can't both move it.

@@ -1,12 +1,13 @@
 #!/bin/bash
-# Stores one production secret in Parameter Store, where deploy.sh reads it.
+# Stores one production secret in Parameter Store, where ECS reads it into
+# the server's copies when they start (infra/terraform/server.tf).
 #
 #   infra/scripts/put-secret.sh MONGODB_URI                   prompts; input is not echoed
 #   infra/scripts/put-secret.sh CLAIM_CODE_PEPPER --generate  32 random bytes, hex
 #
 # Prompting rather than taking the value as an argument keeps it out of
-# your shell history. Takes effect on the next deploy (re-run the
-# workflow, or push).
+# your shell history. Takes effect on the next release (run Deploy server
+# from the Actions tab, or push).
 set -euo pipefail
 
 # Git Bash on Windows rewrites any argument starting with / into a Windows

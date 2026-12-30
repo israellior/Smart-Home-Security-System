@@ -1,4 +1,5 @@
-"""The Porchlight server, which takes over from the Node one route by route.
+"""The Porchlight server, which took over from the Node one route by route
+(step 4 of the backend rewrite, 2026-12-20 to 2026-12-30).
 
 How the package is laid out, top to bottom. The layers are enforced by
 `lint-imports` (the rules are in pyproject.toml): a package may import the
