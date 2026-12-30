@@ -110,7 +110,7 @@ def test_a_command_without_a_rule_is_a_mistake_not_a_delivery() -> None:
     link, _ = stubbed()
 
     with pytest.raises(ValueError, match="No delivery rule"):
-        asyncio.run(link.send("porch-1", {"type": "call-end"}, online=True))
+        asyncio.run(link.send("porch-1", {"type": "reboot"}, online=True))
     with pytest.raises(ValueError, match="No delivery rule"):
         asyncio.run(NoLink().send("porch-1", {"type": "made-up"}, online=True))
 

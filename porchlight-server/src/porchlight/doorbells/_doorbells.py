@@ -433,6 +433,11 @@ class Doorbells:
             },
         )
 
+    async def video_gone(self, doorbell_id: ObjectId) -> None:
+        """Its channel turned out to be gone (deleted by hand, say): forgotten,
+        so the next live view makes or finds the right one, as Node does."""
+        await self._devices.update_one({"_id": doorbell_id}, {"$set": {"video": None, "updatedAt": now()}})
+
 
 class Memberships:
     """A Repository over `memberships`."""

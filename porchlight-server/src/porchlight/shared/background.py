@@ -21,11 +21,13 @@ class Background:
         self._work: set[asyncio.Task[None]] = set()
         self._timers: set[asyncio.Task[None]] = set()
 
-    def start(self, work: Coroutine[Any, Any, None], *, what: str) -> None:
-        """Runs `work` without waiting for it. `what` names it in the log if it fails."""
+    def start(self, work: Coroutine[Any, Any, None], *, what: str) -> asyncio.Task[None]:
+        """Runs `work` without waiting for it. `what` names it in the log if
+        it fails. Its task, for a caller that waits for it after all."""
         task = asyncio.get_running_loop().create_task(_logged(work, what))
         self._work.add(task)
         task.add_done_callback(self._work.discard)
+        return task
 
     def every(
         self, period: timedelta, job: Callable[[], Awaitable[None]], *, what: str, first_after: timedelta
@@ -40,6 +42,19 @@ class Background:
                 await asyncio.sleep(period.total_seconds())
 
         task = asyncio.get_running_loop().create_task(repeat())
+        self._timers.add(task)
+        task.add_done_callback(self._timers.discard)
+
+    def keep(self, work: Callable[[], Coroutine[Any, Any, None]], *, what: str) -> None:
+        """Runs `work` until shutdown (a listener), started again a second
+        after it ends or fails, which is logged."""
+
+        async def again() -> None:
+            while True:
+                await _logged(work(), what)
+                await asyncio.sleep(1)
+
+        task = asyncio.get_running_loop().create_task(again())
         self._timers.add(task)
         task.add_done_callback(self._timers.discard)
 

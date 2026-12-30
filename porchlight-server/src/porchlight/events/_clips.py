@@ -74,6 +74,46 @@ class Clips:
                 return found
         raise RuntimeError(f"Could not write the clip for {event_id}")
 
+    # Recordings from the live view (_recordings.py).
+
+    async def start_recording(
+        self, device: ObjectId, event_id: str, *, by: ObjectId, size: int, duration: float, at: datetime
+    ) -> None:
+        """A recording's clip, pending, with the size and length it was said to
+        have (checked at the confirm), as Node's Clip.create writes it."""
+        await self._clips.insert_one(
+            {
+                **DEFAULTS,
+                "device": device,
+                "eventId": event_id,
+                "recordedBy": by,
+                "bytes": size,
+                "durationMs": duration,
+                "createdAt": at,
+                "updatedAt": at,
+                "__v": 0,
+            }
+        )
+
+    async def recording(self, device: ObjectId, event_id: str, by: ObjectId) -> Document | None:
+        """The recording `by` started under this id; nobody else's."""
+        return await self._clips.find_one({"device": device, "eventId": event_id, "recordedBy": by})
+
+    async def recording_stored(self, clip: Document, size: int, at: datetime) -> Document | None:
+        """Marks it playable. A confirm again keeps the first confirm's time."""
+        return await self._clips.find_one_and_update(
+            {"_id": clip["_id"]},
+            {
+                "$set": {
+                    "status": "stored",
+                    "bytes": size,
+                    "confirmedAt": clip.get("confirmedAt") or at,
+                    "updatedAt": at,
+                }
+            },
+            return_document=ReturnDocument.AFTER,
+        )
+
     async def stored(self, device: ObjectId, event_ids: Sequence[str]) -> dict[str, Document]:
         """The playable clips among these events, by eventId. One query for a page."""
         if not event_ids:

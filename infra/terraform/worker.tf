@@ -39,8 +39,9 @@ locals {
 # ---------------------------------------------------------------------
 
 # Reading the inbox and answering the doorbell, and nothing the api may
-# do: no certificates, no video, no Cognito, nothing in the bucket (its
-# links are signed with the storage user's key). DocumentDB maps it to a
+# do: no certificates, no video but joining viewers to a call (live-view,
+# below), no Cognito, nothing in the bucket (its links are signed with the
+# storage user's key). DocumentDB maps it to a
 # database user of its own (infra/README.md, step 5); its Redis user is
 # in redis.tf.
 resource "aws_iam_role" "worker_task" {
@@ -77,6 +78,39 @@ resource "aws_iam_role_policy" "worker_task" {
           for topic in ["event-ack", "faces-sync", "update"] :
           "${local.iot_arn}:topic/porchlight/*/down/${topic}"
         ]
+      }
+    ]
+  })
+}
+
+# The live view's part of the doorbell's messages (step 4, module 9): its
+# call's state (`call-status`) joins the viewers waiting for it once it is
+# live, and asks for the call again when it ended with viewers waiting.
+# Joining only, as the api joins (server.tf, live-view): no URL signed, no
+# channel or stream made, never ConnectAsMaster or PutMedia.
+resource "aws_iam_role_policy" "worker_task_live_view" {
+  name = "live-view"
+  role = aws_iam_role.worker_task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "JoinViewers"
+        Effect   = "Allow"
+        Action   = ["kinesisvideo:GetSignalingChannelEndpoint", "kinesisvideo:JoinStorageSessionAsViewer"]
+        Resource = "${local.kvs_arn}:channel/porchlight-*/*"
+      },
+      {
+        Sid      = "JoinCheckedAgainstTheStream"
+        Effect   = "Allow"
+        Action   = ["kinesisvideo:DescribeStream", "kinesisvideo:GetDataEndpoint"]
+        Resource = "${local.kvs_arn}:stream/porchlight-*/*"
+      },
+      {
+        Sid      = "AskForTheCallAgain"
+        Effect   = "Allow"
+        Action   = "iot:Publish"
+        Resource = "${local.iot_arn}:topic/porchlight/*/down/viewer-requested"
       }
     ]
   })
@@ -153,6 +187,10 @@ resource "aws_ecs_task_definition" "worker" {
       # Where it answers the doorbells, and where it reads them.
       { name = "IOT_DATA_ENDPOINT", value = data.aws_iot_endpoint.data.endpoint_address },
       { name = "DEVICE_INBOX_URL", value = aws_sqs_queue.device_inbox.url },
+      # Live video's two settings, as the api's: what the doorbell is told
+      # when it is asked for its call again, and joining its viewers.
+      { name = "VIDEO_CREDENTIALS_ENDPOINT", value = data.aws_iot_endpoint.credentials.endpoint_address },
+      { name = "VIDEO_ROLE_ALIAS", value = aws_iot_role_alias.doorbell_video.alias },
     ]
 
     secrets = [for name in local.worker_secrets : { name = name, valueFrom = "${local.app_param_arn}/${name}" }]

@@ -371,6 +371,47 @@ resource "aws_iam_role_policy" "server_task_hardware" {
   })
 }
 
+# The live view (step 4, module 9), as Node does it (iam.tf, DoorbellVideo)
+# and no more than that part of Node's grants: a viewer's URL signed
+# (ConnectAsViewer) with its TURN servers, and the viewer joined to the
+# doorbell's storage session, which AWS checks against the stream too
+# (DescribeStream, above, and GetDataEndpoint). Never ConnectAsMaster or
+# PutMedia: the server cannot be a doorbell. And asking the doorbell for
+# its call, and ending it, each on its own down topic.
+resource "aws_iam_role_policy" "server_task_live_view" {
+  name = "live-view"
+  role = aws_iam_role.server_task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "WatchDoorbells"
+        Effect = "Allow"
+        Action = [
+          "kinesisvideo:GetSignalingChannelEndpoint", "kinesisvideo:GetIceServerConfig",
+          "kinesisvideo:ConnectAsViewer", "kinesisvideo:JoinStorageSessionAsViewer"
+        ]
+        Resource = "${local.kvs_arn}:channel/porchlight-*/*"
+      },
+      {
+        Sid      = "JoinCheckedAgainstTheStream"
+        Effect   = "Allow"
+        Action   = ["kinesisvideo:DescribeStream", "kinesisvideo:GetDataEndpoint"]
+        Resource = "${local.kvs_arn}:stream/porchlight-*/*"
+      },
+      {
+        Sid    = "AskForTheCall"
+        Effect = "Allow"
+        Action = "iot:Publish"
+        Resource = [
+          for command in ["viewer-requested", "call-end"] :
+          "${local.iot_arn}:topic/porchlight/*/down/${command}"
+        ]
+      }
+    ]
+  })
+}
+
 # ---------------------------------------------------------------------
 # Network: only the ALB reaches the copies; they reach out freely
 # (DocumentDB, Redis, Cognito, the push services, ECR, CloudWatch, SSM).
@@ -824,6 +865,43 @@ resource "aws_lb_listener_rule" "hardware_routes" {
       target_group {
         arn    = aws_lb_target_group.node.arn
         weight = 100 - var.hardware_to_python_percent
+      }
+      stickiness {
+        enabled  = false
+        duration = 1
+      }
+    }
+  }
+}
+
+# The screens and the live view (module 9): the browsers' socket (/signal),
+# the way in to a doorbell's call, the talk and recording turns, and the
+# recordings made from the live view. All or none: the call and the turns
+# live with the screens, and Node and Python don't share theirs. The ALB
+# keeps a socket on the server it opened on, whatever the weights after.
+resource "aws_lb_listener_rule" "screens_routes" {
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 100
+
+  condition {
+    path_pattern {
+      regex_values = [
+        "^/signal/?$",
+        "^/api/devices/[^/]+/(live|talk|record|recordings)(/.*)?$",
+      ]
+    }
+  }
+
+  action {
+    type = "forward"
+    forward {
+      target_group {
+        arn    = aws_lb_target_group.server.arn
+        weight = var.screens_to_python_percent
+      }
+      target_group {
+        arn    = aws_lb_target_group.node.arn
+        weight = 100 - var.screens_to_python_percent
       }
       stickiness {
         enabled  = false

@@ -67,6 +67,13 @@ COMMANDS: dict[str, Rule] = {
     # away, for as long as its session lasts, so it learns when it's back
     # and shows the fault pattern instead of calling a server that refuses it.
     "removed": Rule(when_offline=True, expiry=None),
+    # Live view (module 9). Asking for the call is held for a doorbell that
+    # is away, but briefly: a viewer half a minute later has given up.
+    "viewer-requested": Rule(when_offline=True, expiry=timedelta(seconds=30)),
+    # Ending it isn't sent to one that is away: its call ended with its
+    # connection, and it ends one nobody renews itself, two and a half
+    # minutes after the last viewer-requested.
+    "call-end": Rule(when_offline=False, expiry=timedelta(seconds=30)),
 }
 
 

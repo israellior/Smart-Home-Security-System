@@ -322,6 +322,8 @@ class Inbox:
         outcome = await doorbells.apply_presence(
             self._r, doorbell.id, connected=connected, version=int(version), at=at
         )
+        if outcome == Presence.DISCONNECTED:
+            await liveview.doorbell_gone(self._r, doorbell.id)
         if outcome in (Presence.CONNECTED, Presence.DISCONNECTED):
             reason = event.get("disconnectReason")
             why = f" ({js_string(reason)})" if js_truthy(reason) else ""

@@ -92,8 +92,9 @@ Everything runs on your machine, with no AWS account and no secrets:
   Python worker reads them (or Node, started with `INBOX_READER=node`).
 - **Redis** (`valkey/valkey:9.2.2-alpine`) on `127.0.0.1:26379`, a one-node
   cluster, as ElastiCache Serverless is a cluster behind one address. Python
-  publishes live news there and Node passes it on to the browsers' sockets,
-  so an event Python files reaches a browser connected to Node. Each server
+  publishes live news there, and each server passes it on to the browsers'
+  sockets it holds (the router sends them to Python); Python keeps the live
+  calls and the turns there too. Each server
   signs in as its own user, `porchlight-server` and `porchlight-api`, with
   the access AWS gives it (`infra/terraform/redis.tf`), and with a pass
   signed as in AWS for a cache AWS doesn't have (`porchlight-bench`): Node
@@ -131,8 +132,10 @@ Everything runs on your machine, with no AWS account and no secrets:
   reaches IoT Core's control plane at the dead address, as Node's does.
 - **the router** (`caddy:2.11.9-alpine`) on `127.0.0.1:4500`, which stands
   in for the load balancer. It sends the routes of the modules that have
-  moved to Python and everything else, including the sockets, to Node
-  (`bench/Caddyfile`). Like the ALB, it adds no `Server` or `Via` header.
+  moved to Python, the browsers' socket (`/signal`) included, and
+  everything else to Node (`bench/Caddyfile`). Like the ALB, it adds no
+  `Server` or `Via` header, and it keeps an idle connection to Python for
+  60 seconds, as the ALB does, under the server's own 65.
 - **people** in the test user pool, a real Cognito pool kept for the tests
   (`infra/terraform/contract-tests.tf`). It costs nothing within Cognito's
   free tier.

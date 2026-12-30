@@ -57,7 +57,7 @@ from porchlight.doorbells._faces import MAX_PHOTO_BYTES
 from porchlight.doorbells._issuing import CertificateRefused, Issued, issue_certificate
 from porchlight.doorbells._people import People
 from porchlight.doorbells._photos import PhotoBucket
-from porchlight.doorbells._presence import Presence, apply_presence, link_reading
+from porchlight.doorbells._presence import Presence, apply_presence, forget_link, link_of, link_reading
 from porchlight.doorbells._purge import (
     forget_doorbell,
     forget_faces,
@@ -110,6 +110,11 @@ async def with_device_id(db: AsyncDatabase[Document], device_id: str) -> Doorbel
     return await Doorbells(db).with_device_id(device_id)
 
 
+async def role_of(db: AsyncDatabase[Document], doorbell_id: ObjectId, user_id: ObjectId) -> str | None:
+    """Whether someone belongs to a doorbell: "owner" or "member", or None."""
+    return await Memberships(db).role(doorbell_id, user_id)
+
+
 async def document(db: AsyncDatabase[Document], doorbell_id: ObjectId) -> Document | None:
     """A doorbell's whole document, as stored (for issuing its certificate)."""
     return await Doorbells(db).document(doorbell_id)
@@ -118,6 +123,11 @@ async def document(db: AsyncDatabase[Document], doorbell_id: ObjectId) -> Docume
 async def video_made(db: AsyncDatabase[Document], doorbell_id: ObjectId, video: Mapping[str, str]) -> None:
     """Notes its KVS channel and stream, once Live view has made them."""
     await Doorbells(db).video_made(doorbell_id, video)
+
+
+async def video_gone(db: AsyncDatabase[Document], doorbell_id: ObjectId) -> None:
+    """Forgets its KVS channel, which turned out to be gone."""
+    await Doorbells(db).video_gone(doorbell_id)
 
 
 async def faces_hello(
@@ -164,20 +174,24 @@ __all__ = [
     "faces_verdicts",
     "forget_doorbell",
     "forget_faces",
+    "forget_link",
     "identities",
     "issue_certificate",
     "leave_everything",
+    "link_of",
     "link_reading",
     "owned_by",
     "people_wanting",
     "photo_bucket",
     "retire_identity",
+    "role_of",
     "router",
     "software",
     "software_of",
     "start",
     "tell_removed",
     "use_unread_counts",
+    "video_gone",
     "video_made",
     "wifi_move_status",
     "wifi_networks",
