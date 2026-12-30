@@ -37,7 +37,6 @@ from porchlight.liveview._sweep import sweep_if_ours
 from porchlight.liveview._turns import RECORDING_LASTS, TALK_LASTS
 from porchlight.shared import state as shared_state
 from porchlight.shared.http import BUSY
-from porchlight.shared.redis import CallStatus
 from porchlight.shared.resources import Resources
 from porchlight.shared.state import MemoryState, StateUnavailable
 from tests.helpers import (
@@ -335,8 +334,6 @@ def test_a_viewer_is_joined_once_the_doorbell_is_live_and_its_browser_says_watch
 
     assert parts.video.joined == [(channel_of(porch.device_id), client_id)]
     assert told(parts, porch, "call-live") == [{"type": "call-live", "live": True}]
-    # Node's screens still hear it, until it stops.
-    assert parts.orders.given == [CallStatus(doorbell=porch.id, state="live", session="kvs-1")]
     assert live(app, porch, {"clientId": client_id}).json()["callLive"] is True
 
 
@@ -369,9 +366,10 @@ def test_a_status_that_isnt_one_goes_nowhere_and_redis_away_loses_only_that_one(
 
     for frame in ({"state": "ringing"}, {"state": 1}, {}):
         call(app, partial(liveview.call_status, r, porch.id, frame))
-    assert parts.orders.given == []
+    assert told(parts, porch, "call-live") == []
+    # A session id too long to be one is dropped; the state still counts.
     call(app, lambda: liveview.call_status(r, porch.id, {"state": "live", "session": "x" * 65}))
-    assert parts.orders.given == [CallStatus(doorbell=porch.id, state="live", session=None)]
+    assert told(parts, porch, "call-live") == [{"type": "call-live", "live": True}]
 
     r.state = Unavailable()
     call(app, lambda: liveview.call_status(r, porch.id, {"state": "down"}))  # logged, not raised

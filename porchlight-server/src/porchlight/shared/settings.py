@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     client_origin: str = "http://localhost:5173"
     """The app's address: the one origin browsers may call the API from."""
 
+    public_api_url: str | None = None
+    """This API's own address, as a doorbell calls it: what `porchlight mint`
+    writes on a birth certificate (factory.py). Nothing else uses it."""
+
     host: str = "127.0.0.1"
     """Where the api listens. The image sets 0.0.0.0, since inside a
     container only the container's own network can see it. On a laptop it

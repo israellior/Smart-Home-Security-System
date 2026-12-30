@@ -23,7 +23,13 @@ from porchlight.accounts._cognito_admin import CognitoAdmin, cognito_admin
 from porchlight.accounts._me_routes import router
 from porchlight.accounts._people import Contact, People
 from porchlight.accounts._signin import Caller, SignedIn, current_user, signed_in
-from porchlight.shared.resources import Document
+from porchlight.shared.resources import Document, Resources
+
+
+async def start(r: Resources) -> None:
+    """Run once when the api starts: the people's indexes, as Node's
+    Mongoose made them, so a new database has them too."""
+    await People(r.db).prepare()
 
 
 async def name_of(db: AsyncDatabase[Document], user_id: ObjectId) -> str | None:
@@ -73,5 +79,6 @@ __all__ = [
     "router",
     "sign_out_everywhere",
     "signed_in",
+    "start",
     "still_here",
 ]

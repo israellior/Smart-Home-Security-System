@@ -1,9 +1,10 @@
 """Where the server under test is, and how to make what no endpoint makes,
 such as a doorbell.
 
-Every setting has a default that fits the Node bench in bench/. The same
-tests run against the Python server by setting other values in the
-environment, for example PORCHLIGHT_BASE_URL=http://localhost:8000.
+Every setting has a default that fits the bench in bench/: the Python
+server behind the router, as it is behind the load balancer in production.
+Other values in the environment point the same tests elsewhere, for example
+PORCHLIGHT_BASE_URL=http://localhost:8000 for the server without the router.
 Relative paths are relative to contract-tests/, wherever pytest runs from.
 """
 
@@ -35,29 +36,31 @@ def read_env_file(path: Path) -> dict[str, str]:
     return values
 
 
-BASE_URL = _setting("PORCHLIGHT_BASE_URL", "http://localhost:4400")
-"""The API's address."""
+BASE_URL = _setting("PORCHLIGHT_BASE_URL", "http://localhost:4500")
+"""The API's address: on the bench, the router in front of the server."""
 
-MINT_COMMAND = _setting("PORCHLIGHT_MINT_COMMAND", "node scripts/mint-device.mjs --json --device-id").split()
+MINT_COMMAND = _setting("PORCHLIGHT_MINT_COMMAND", "uv run porchlight mint --json --device-id").split()
 """How the server under test mints a doorbell: a command that takes the new
 doorbell's id as its last argument and prints its birth certificate as JSON.
-For Node that is the factory script itself."""
+For the Python server that is its factory, `porchlight mint`."""
 
-MINT_DIR = _path("PORCHLIGHT_MINT_DIR", "../../porchlight-backend")
-"""Where the mint command runs."""
+MINT_DIR = _path("PORCHLIGHT_MINT_DIR", "..")
+"""Where the mint command runs: porchlight-server."""
 
-MINT_DOTENV = _path("PORCHLIGHT_MINT_DOTENV", "bench/node.env")
-"""The settings file the Node scripts read instead of their own .env, so a
-doorbell is minted into the bench's database and nowhere else."""
+MINT_ENV = _path("PORCHLIGHT_MINT_ENV", "bench/python.env")
+"""The settings the mint command is given, over the environment's and with
+BENCH_ENV's: the server's own on the bench, so a doorbell is minted into the
+bench's database and nowhere else, with the key the server checks claim
+codes with."""
 
-_NODE = read_env_file(MINT_DOTENV)
-"""The Node bench's own settings, where a test needs to know one of them."""
+_SERVER = read_env_file(MINT_ENV)
+"""The bench server's own settings, where a test needs to know one of them."""
 
-DEVICE_INBOX_URL = _setting("PORCHLIGHT_DEVICE_INBOX_URL", _NODE.get("DEVICE_INBOX_URL"))
+DEVICE_INBOX_URL = _setting("PORCHLIGHT_DEVICE_INBOX_URL", _SERVER.get("DEVICE_INBOX_URL"))
 """The doorbells' inbox the server reads: on the bench, the SQS stand-in in
 compose.yaml, where the tests put messages as IoT Core's rules would."""
 
-IOT_DATA_ENDPOINT = _setting("PORCHLIGHT_IOT_DATA_ENDPOINT", _NODE.get("IOT_DATA_ENDPOINT"))
+IOT_DATA_ENDPOINT = _setting("PORCHLIGHT_IOT_DATA_ENDPOINT", _SERVER.get("IOT_DATA_ENDPOINT"))
 """Where the server publishes to doorbells: on the bench, the tests' fake IoT
 Core (harness/fake_iot.py) listens here."""
 
@@ -71,27 +74,31 @@ IOT = _setting("PORCHLIGHT_IOT", "true" if STAND_INS else "false").lower() == "t
 """Whether the server under test connects doorbells through IoT Core (on the bench, its stand-ins)."""
 
 VIDEO = _setting("PORCHLIGHT_VIDEO", "false").lower() == "true"
-"""Whether the server under test has live video (Kinesis Video Streams). The Node bench does not."""
+"""Whether the server under test has live video (Kinesis Video Streams). The bench's does not."""
 
 PUSH = _setting("PORCHLIGHT_PUSH", "false").lower() == "true"
-"""Whether the server under test has the keys to send browser notifications. The Node bench does not."""
+"""Whether the server under test has the keys to send browser notifications. The bench's does not."""
 
-ROLLBACK = _setting("PORCHLIGHT_ROLLBACK", "false").lower() == "true"
+ROLLBACK = _setting("PORCHLIGHT_ROLLBACK", "true").lower() == "true"
 """Whether publishing an older version again makes it the latest, rolling the
-fleet back (quirk 10). The new server does; Node does not."""
+fleet back (quirk 10). The Python server does; Node, which the tests ran
+against until it was switched off (2026-12-30), did not."""
 
-RELEASE_TOKEN = _setting("PORCHLIGHT_RELEASE_TOKEN", _NODE.get("RELEASE_TOKEN"))
+RELEASE_TOKEN = _setting("PORCHLIGHT_RELEASE_TOKEN", _SERVER.get("RELEASE_TOKEN"))
 """What the build machine's publish script sends to publish a release. By
-default the bench's own, from `bench/node.env`, which a real server refuses.
+default the bench's own, from `bench/python.env`, which a real server refuses.
 Never set it to a real server's: a release published there is offered to
 every doorbell on it."""
 
 CLIENT_ORIGIN = _setting("PORCHLIGHT_CLIENT_ORIGIN", "http://localhost:5173")
 """The app's address, the one origin the API lets browsers call it from."""
 
-_LOCAL = read_env_file(_path("PORCHLIGHT_BENCH_ENV", "bench/cognito.env"))
+BENCH_ENV = _path("PORCHLIGHT_BENCH_ENV", "bench/cognito.env")
 """The laptop's own settings for the test user pool, made from Terraform's
-output and not committed. The server under test reads the same file."""
+output and not committed. The server under test reads the same file, and so
+does its factory."""
+
+_LOCAL = read_env_file(BENCH_ENV)
 
 COGNITO_USER_POOL_ID = _setting("PORCHLIGHT_COGNITO_USER_POOL_ID", _LOCAL.get("COGNITO_USER_POOL_ID"))
 """The test user pool. Needed only by tests that sign people in."""

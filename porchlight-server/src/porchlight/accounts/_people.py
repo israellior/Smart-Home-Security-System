@@ -21,7 +21,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
 
 from porchlight.accounts._tokens import AccessToken
-from porchlight.shared.database import now
+from porchlight.shared.database import ensure_index, now
 from porchlight.shared.resources import Document
 
 log = logging.getLogger(__name__)
@@ -72,6 +72,14 @@ class People:
 
     def __init__(self, db: AsyncDatabase[Document]) -> None:
         self._users = db["users"]
+
+    async def prepare(self) -> None:
+        """Node's indexes, with Mongoose's names and options: one person per
+        email and per Cognito identity. Only the database enforces either:
+        two first sign-ins at once both try to add the person, and `add`
+        relies on the loser being refused."""
+        await ensure_index(self._users, [("email", 1)], name="email_1", unique=True)
+        await ensure_index(self._users, [("cognito.sub", 1)], name="cognito.sub_1", unique=True, sparse=True)
 
     async def by_identity(self, sub: str) -> Person | None:
         found = await self._users.find_one({"cognito.sub": sub}, _FOR_AUTH)

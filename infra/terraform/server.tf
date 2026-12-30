@@ -35,6 +35,13 @@ locals {
     "CLAIM_CODE_PEPPER",
   ]
   server_test_hdr = "X-Porchlight-Server"
+  # Where ECS Exec's agent writes inside a copy (the factory, below), by
+  # the task's own volume names.
+  server_exec_folders = {
+    exec-agents = "/managed-agents"
+    exec-state  = "/var/lib/amazon/ssm"
+    exec-logs   = "/var/log/amazon/ssm"
+  }
 }
 
 # ---------------------------------------------------------------------
@@ -409,6 +416,29 @@ resource "aws_iam_role_policy" "server_task_live_view" {
         ]
       }
     ]
+  })
+}
+
+# The doorbell factory (porchlight mint, Node's scripts/mint-device.mjs
+# until 2026-12-30): run by hand in a running copy through ECS Exec, where
+# the database, the claim codes' key and the server's address already are
+# (infra/README.md, step 10). These four are ECS Exec's own channels,
+# between the copy's agent and Session Manager; AWS names no resource for
+# them.
+resource "aws_iam_role_policy" "server_task_exec" {
+  name = "ecs-exec"
+  role = aws_iam_role.server_task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid    = "ShellForTheFactory"
+      Effect = "Allow"
+      Action = [
+        "ssmmessages:CreateControlChannel", "ssmmessages:CreateDataChannel",
+        "ssmmessages:OpenControlChannel", "ssmmessages:OpenDataChannel"
+      ]
+      Resource = "*"
+    }]
   })
 }
 
@@ -924,6 +954,16 @@ resource "aws_ecs_cluster" "main" {
     name  = "containerInsights"
     value = "disabled"
   }
+
+  # ECS Exec (the factory, server_task_exec) with nothing logged: what a
+  # mint prints is a doorbell's credential and claim code, which must never
+  # land in a log. Who ran what is in CloudTrail (ExecuteCommand); what it
+  # printed is nowhere.
+  configuration {
+    execute_command_configuration {
+      logging = "NONE"
+    }
+  }
 }
 
 resource "aws_ecs_task_definition" "server" {
@@ -940,6 +980,19 @@ resource "aws_ecs_task_definition" "server" {
     cpu_architecture        = "ARM64"
   }
 
+  # ECS Exec's agent writes its state and logs inside the container, which
+  # the read-only root refuses: these folders, and nothing else, are
+  # writable, empty at each start and gone at each stop. AWS's docs say ECS
+  # Exec doesn't support a read-only root, and these mounts are the way
+  # round it AWS's re:Post gives. Should they stop working, ECS Exec fails
+  # to connect and the server goes on as before.
+  dynamic "volume" {
+    for_each = local.server_exec_folders
+    content {
+      name = volume.key
+    }
+  }
+
   container_definitions = jsonencode([{
     name      = "api"
     image     = "${aws_ecr_repository.server.repository_url}:${var.server_image_tag}"
@@ -953,6 +1006,10 @@ resource "aws_ecs_task_definition" "server" {
     # rewrite the server.
     readonlyRootFilesystem = true
     stopTimeout            = 30
+    mountPoints = [
+      for name, path in local.server_exec_folders :
+      { sourceVolume = name, containerPath = path, readOnly = false }
+    ]
 
     environment = [
       { name = "PORT", value = tostring(local.server_port) },
@@ -981,6 +1038,10 @@ resource "aws_ecs_task_definition" "server" {
       # a doorbell deletes its KVS channel and stream too.
       { name = "VIDEO_CREDENTIALS_ENDPOINT", value = data.aws_iot_endpoint.credentials.endpoint_address },
       { name = "VIDEO_ROLE_ALIAS", value = aws_iot_role_alias.doorbell_video.alias },
+      # The address the doorbells call, which the factory writes on a new
+      # doorbell's birth certificate (porchlight mint). The api reads
+      # nothing from it.
+      { name = "PUBLIC_API_URL", value = "https://${local.api_host}" },
     ]
 
     # The Node API's own parameters, the same values: one database URI
@@ -1008,8 +1069,9 @@ resource "aws_ecs_service" "server" {
   platform_version = "LATEST"
   propagate_tags   = "SERVICE"
 
-  # No shell into a running copy, as there's no SSH into the server.
-  enable_execute_command = false
+  # ECS Exec, for the doorbell factory (server_task_exec): the one way into
+  # a running copy, by hand, with the admin's AWS sign-in. There's no SSH.
+  enable_execute_command = true
 
   # Rolling: a new copy starts and must be healthy before an old one
   # stops. A release whose copies keep failing is rolled back to the

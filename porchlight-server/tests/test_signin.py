@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 from jwt.algorithms import RSAAlgorithm
 from pymongo.database import Database
+from pymongo.errors import DuplicateKeyError
 
 from porchlight.accounts._signin import INVALID, MISSING
 from tests.helpers import FakeNetwork, b64url, new_key_pair, running, settings
@@ -274,3 +275,34 @@ def test_a_new_key_is_fetched_but_not_more_than_every_ten_seconds(
     # tokens name a key it hasn't seen.
     assert fetches == 1
     assert len([r for r in network.to(COGNITO) if r.method == "GET"]) == 1
+
+
+# The database's rules, made at start as Node's Mongoose made them, so a new
+# database has them without Node.
+
+
+def test_the_people_and_their_browsers_indexes_are_made_at_start(
+    api: TestClient, db: Database[dict[str, Any]]
+) -> None:
+    users = db["users"].index_information()
+    subscriptions = db["pushsubscriptions"].index_information()
+
+    assert users["email_1"]["key"] == [("email", 1)]
+    assert users["email_1"]["unique"] is True
+    assert users["cognito.sub_1"]["key"] == [("cognito.sub", 1)]
+    assert (users["cognito.sub_1"]["unique"], users["cognito.sub_1"]["sparse"]) == (True, True)
+    assert subscriptions["user_1"]["key"] == [("user", 1)]
+    assert "unique" not in subscriptions["user_1"]
+    assert subscriptions["endpoint_1"]["unique"] is True
+
+
+def test_one_person_per_email_and_per_identity(api: TestClient, db: Database[dict[str, Any]]) -> None:
+    address = email()
+    db["users"].insert_one({"email": address, "cognito": [{"sub": "sub-1", "username": "u1"}]})
+
+    with pytest.raises(DuplicateKeyError):
+        db["users"].insert_one({"email": address, "cognito": []})
+    with pytest.raises(DuplicateKeyError):
+        db["users"].insert_one({"email": email(), "cognito": [{"sub": "sub-1", "username": "u2"}]})
+    # Sparse: any number of people without an identity yet.
+    db["users"].insert_many([{"email": email()}, {"email": email()}])

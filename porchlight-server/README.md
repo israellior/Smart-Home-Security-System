@@ -129,7 +129,17 @@ for types, and import-linter for the module boundaries.
 uv sync                      # once, and after the libraries change
 uv run porchlight api        # http://127.0.0.1:8000/api/health
 uv run porchlight worker     # the inbox (with DEVICE_INBOX_URL) and the update round
+uv run porchlight mint --help  # the doorbell factory: a new doorbell's credential and claim code
 ```
+
+`porchlight mint` is the only place a doorbell's credential is made, by
+hand and never over the network (`src/porchlight/factory.py`, Node's
+`scripts/mint-device.mjs` until 2026-12-30). It prints the doorbell's
+birth certificate, the file its first boot reads, so its field names are a
+contract with the device repository. In production it runs inside a
+running copy of the api through ECS Exec (`infra/README.md`, step 10). It
+needs `MONGODB_URI`, `CLAIM_CODE_PEPPER` and the address the doorbells call
+(`PUBLIC_API_URL`, or `--url`).
 
 Settings come from the environment, with Node's names where Node has the same
 setting (see `src/porchlight/shared/settings.py`). Both need
@@ -149,7 +159,8 @@ setting (see `src/porchlight/shared/settings.py`). Both need
 | `VIDEO_CREDENTIALS_ENDPOINT`, `VIDEO_ROLE_ALIAS` (Node's, both or neither) | a doorbell's new certificate doesn't come with its KVS channel and stream, and deleting a doorbell leaves them behind |
 | `REDIS_URL` (`rediss://` for TLS) | live news and orders reach nobody, and every copy runs the hourly clean-up and the update round (harmless, but wasted work with more than one). A Redis that can't be reached never fails a request |
 | `REDIS_IAM_CACHE` (the ElastiCache cache's name), with `REDIS_URL` naming a user and no password (`rediss://porchlight-server@<address>:6379`) and `AWS_REGION` | Redis is signed in to without a password, as on the bench. Set without those, it stops the api at startup |
-| `CLAIM_CODE_PEPPER` (Node's, 16 characters or more) | claiming hardware answers 503, "not configured" |
+| `CLAIM_CODE_PEPPER` (Node's, 16 characters or more) | claiming hardware answers 503, "not configured", and `porchlight mint` refuses to mint |
+| `PUBLIC_API_URL` (the address the doorbells call) | `porchlight mint` needs `--url`. Nothing else reads it |
 | `CLIENT_ORIGIN` | CORS allows `http://localhost:5173` |
 | `COGNITO_ADMIN_VIA_CLI` with `AWS_PROFILE` (the bench only) | signing out everywhere and deleting an account sign their Cognito calls with what the SDK finds, the task role on ECS. Set, they sign with the profile through `aws configure export-credentials`, as the contract tests' harness does. Set without `AWS_PROFILE`, it stops the api at startup |
 

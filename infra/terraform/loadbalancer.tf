@@ -174,10 +174,11 @@ resource "aws_lb_listener" "https" {
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09"
   certificate_arn   = aws_acm_certificate_validation.api.certificate_arn
 
-  # Everything to Node until a module moves; a moved module gets a rule.
+  # Everything to the Python server (server.tf). Node had it until step 4
+  # moved its last route, /api/health, on 2026-12-30.
   default_action {
     type             = "forward"
-    target_group_arn = aws_lb_target_group.node.arn
+    target_group_arn = aws_lb_target_group.server.arn
   }
 }
 
@@ -195,28 +196,4 @@ resource "aws_lb_listener" "http" {
       status_code = "HTTP_301"
     }
   }
-}
-
-# No healthy Node behind the ALB for two minutes running. With a single
-# target the ALB still sends to it (it fails open), so this is the only
-# place an unhealthy Node shows up.
-resource "aws_cloudwatch_metric_alarm" "node_unhealthy" {
-  alarm_name        = "porchlight-node-unhealthy"
-  alarm_description = "The load balancer sees no healthy Node API for two minutes. Check the server and its last deploy (Caddy's 8080 site, then Node's /api/health)."
-
-  namespace   = "AWS/ApplicationELB"
-  metric_name = "HealthyHostCount"
-  dimensions = {
-    LoadBalancer = aws_lb.api.arn_suffix
-    TargetGroup  = aws_lb_target_group.node.arn_suffix
-  }
-  statistic           = "Minimum"
-  period              = 60
-  evaluation_periods  = 2
-  comparison_operator = "LessThanThreshold"
-  threshold           = 1
-  treat_missing_data  = "breaching"
-
-  alarm_actions = [aws_sns_topic.alerts.arn]
-  ok_actions    = [aws_sns_topic.alerts.arn]
 }

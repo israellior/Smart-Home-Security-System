@@ -74,11 +74,13 @@ class Identities(Protocol):
         """One certificate, out of service for good. Raises if it won't go."""
         ...
 
-    async def retire_all(self, thing_name: str, *, keep: str | None = None) -> int:
+    async def retire_all(self, thing_name: str, *, keep: str | None = None, keep_thing: bool = False) -> int:
         """Retires every certificate of the thing and deletes the thing; with
-        `keep`, every certificate but that one, and the thing stays. How many
-        certificates went. A certificate that won't go is logged and the rest
-        go on; anything else (AWS unreachable) raises."""
+        `keep`, every certificate but that one, and the thing stays; with
+        `keep_thing` (a re-mint: the re-flashed doorbell comes back as the same
+        thing), every certificate, and the thing stays. How many certificates
+        went. A certificate that won't go is logged and the rest go on;
+        anything else (AWS unreachable) raises."""
         ...
 
 
@@ -127,7 +129,7 @@ class IotIdentities:
     async def retire(self, certificate_arn: str, thing_name: str) -> None:
         await self._retire(certificate_arn, thing_name)
 
-    async def retire_all(self, thing_name: str, *, keep: str | None = None) -> int:
+    async def retire_all(self, thing_name: str, *, keep: str | None = None, keep_thing: bool = False) -> int:
         retired = 0
         for arn in await self._certificates_of(thing_name):
             if arn == keep:
@@ -143,7 +145,7 @@ class IotIdentities:
                     code_of(error),
                     error,
                 )
-        if keep is None:
+        if keep is None and not keep_thing:
             await self._settled(lambda: self._call(self._client.delete_thing, thingName=thing_name))
         return retired
 
@@ -213,7 +215,7 @@ class NoIdentities:
     async def retire(self, certificate_arn: str, thing_name: str) -> None:
         return None
 
-    async def retire_all(self, thing_name: str, *, keep: str | None = None) -> int:
+    async def retire_all(self, thing_name: str, *, keep: str | None = None, keep_thing: bool = False) -> int:
         return 0
 
 

@@ -7,7 +7,8 @@ what it was sent.
 
 The server only ever calls it over HTTPS. So the fake has a certificate of
 its own: made on the laptop, for 127.0.0.1 only, never committed, and
-trusted by the Node bench alone (NODE_EXTRA_CA_CERTS). It is made once with
+trusted by the bench's server alone (python.env's IOT_DATA_CA_BUNDLE). It is
+made once with
 
     uv run python -m harness.fake_iot
 
@@ -141,5 +142,6 @@ def make_certificate(directory: Path = bench.FAKE_IOT_DIR) -> None:
 if __name__ == "__main__":
     make_certificate()
     print(
-        f"Made {CERTIFICATE} and its key. Start Node with NODE_EXTRA_CA_CERTS={CERTIFICATE}.", file=sys.stderr
+        f"Made {CERTIFICATE} and its key. The server trusts it through python.env's IOT_DATA_CA_BUNDLE.",
+        file=sys.stderr,
     )

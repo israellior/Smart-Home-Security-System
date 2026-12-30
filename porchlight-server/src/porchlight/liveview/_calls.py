@@ -40,7 +40,6 @@ from porchlight.liveview._sessions import (
 )
 from porchlight.liveview._video import doorbell_video, video
 from porchlight.shared.database import js_length
-from porchlight.shared.redis import CallStatus
 from porchlight.shared.resources import Resources
 from porchlight.shared.state import clock
 
@@ -148,15 +147,13 @@ async def belongs_to(r: Resources, doorbell: ObjectId, client_id: str, user_id: 
 
 async def doorbell_status(r: Resources, doorbell_id: ObjectId, frame: Mapping[str, Any]) -> None:
     """`call-status` from the doorbell (Node's handleCallStatus, checked as it
-    checks it): to Node for its screens until it stops, and to the call here.
-    A state that isn't one goes nowhere."""
+    checked it), to the call. A state that isn't one goes nowhere."""
     state = frame.get("state")
     if not isinstance(state, str) or state not in CALL_STATES:
         return
     session = frame.get("session")
     if not isinstance(session, str) or js_length(session) > MAX_SESSION:
         session = None
-    await r.orders.give(CallStatus(doorbell=doorbell_id, state=state, session=session))
     await change(r, doorbell_id, lambda c: c.doorbell_status(state, session))
 
 
