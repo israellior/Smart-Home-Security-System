@@ -36,7 +36,6 @@ from porchlight.devicelink import Inbox, Message, Outcome
 from porchlight.doorbells._certificates import Certificate, SigningRefused
 from porchlight.doorbells._issuing import NO_IOT, NOT_A_REQUEST, TOO_SOON
 from porchlight.shared.database import now
-from porchlight.shared.redis import CallStatus, DoorbellPresence, LinkReading, order_message
 from porchlight.shared.resources import Resources
 from porchlight.updates._round import RESTARTED, STOPPED_REPORTING, local_hour, update_round
 from tests.helpers import (
@@ -252,7 +251,7 @@ def test_an_old_reading_is_dropped_and_an_old_alert_is_not(
 
     assert handle(app, up(porch.device_id, "link", {"rssi": -60}, said_at=old)) is Outcome.DROP
     assert handle(app, up(porch.device_id, "call-status", {"state": "live"}, said_at=old)) is Outcome.DROP
-    assert parts.orders.given == []
+    assert parts.news.frames("link") == []
     alert = {"eventId": "evt-old-1", "kind": "ring", "at": old.isoformat()}
     assert handle(app, up(porch.device_id, "event", alert, said_at=old)) is Outcome.DONE
 
@@ -765,10 +764,12 @@ def test_how_a_move_goes_is_passed_on_and_logged_once_it_has_gone_one_way(
     assert "joining" not in caplog.text
 
 
-def test_the_signal_goes_to_node_and_a_reading_that_isnt_one_goes_nowhere(
-    app: TestClient, db: Database[dict[str, Any]], parts: Parts
+def test_a_reading_that_isnt_one_goes_nowhere(
+    app: TestClient, db: Database[dict[str, Any]], parts: Parts, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     porch = a_porch(db)
+    moment = [1000.0]
+    monkeypatch.setattr("porchlight.doorbells._presence.clock", lambda: moment[0])
 
     for reading in (
         {"rssi": -61, "ssid": "Home"},
@@ -778,10 +779,11 @@ def test_the_signal_goes_to_node_and_a_reading_that_isnt_one_goes_nowhere(
         {"ssid": "Home"},
     ):
         handle(app, up(porch.device_id, "link", reading))
+        moment[0] += 10  # past the five-second throttle, so each good one is told
 
-    assert parts.orders.given == [
-        LinkReading(doorbell=porch.id, rssi=-61, ssid="Home"),
-        LinkReading(doorbell=porch.id, rssi=None, ssid=None),
+    assert parts.news.frames("link") == [
+        {"type": "link", "rssi": -61, "ssid": "Home"},
+        {"type": "link", "rssi": None, "ssid": None},
     ]
 
 
@@ -802,7 +804,6 @@ def test_the_signal_is_kept_for_screens_that_open_and_told_to_those_open_now_eve
         {"type": "link", "rssi": -61, "ssid": "Home"},
         {"type": "link", "rssi": None, "ssid": None},
     ]
-    assert len(parts.orders.given) == 3, "Node hears every one, and throttles its own"
     assert call(app, lambda: doorbells.link_of(r_of(app), porch.id)) == (None, None)
     moment[0] += 5
     handle(app, up(porch.device_id, "link", {"rssi": -52, "ssid": "Home"}))
@@ -842,46 +843,10 @@ def test_a_doorbell_going_away_takes_the_talk_turn_with_it(
     assert call(app, lambda: r.state.read(f"talk:{porch.id}")) is None
 
 
-def test_the_calls_state_goes_to_node(app: TestClient, db: Database[dict[str, Any]], parts: Parts) -> None:
-    porch = a_porch(db)
-
-    handle(app, up(porch.device_id, "call-status", {"state": "live", "session": "s-1"}))
-    handle(app, up(porch.device_id, "call-status", {"state": "ended", "session": "x" * 65}))
-    handle(app, up(porch.device_id, "call-status", {"state": "ringing"}))
-
-    assert parts.orders.given == [
-        CallStatus(doorbell=porch.id, state="live", session="s-1"),
-        CallStatus(doorbell=porch.id, state="ended", session=None),
-    ]
-
-
-def test_the_new_orders_go_on_the_channel_as_node_reads_them() -> None:
-    doorbell = ObjectId()
-
-    assert order_message(DoorbellPresence(doorbell=doorbell, connected=False)) == {
-        "order": "doorbell-presence",
-        "doorbell": str(doorbell),
-        "connected": False,
-    }
-    assert order_message(LinkReading(doorbell=doorbell, rssi=-61.0, ssid=None)) == {
-        "order": "link",
-        "doorbell": str(doorbell),
-        "rssi": -61,
-        "ssid": None,
-    }
-    assert order_message(LinkReading(doorbell=doorbell, rssi=-61.5, ssid="Home"))["rssi"] == -61.5
-    assert order_message(CallStatus(doorbell=doorbell, state="down", session=None)) == {
-        "order": "call-status",
-        "doorbell": str(doorbell),
-        "state": "down",
-        "session": None,
-    }
-
-
 # Presence: IoT Core's connect and disconnect events
 
 
-def test_a_connect_is_stored_and_node_is_told(
+def test_a_connect_is_stored_and_the_screens_are_told(
     app: TestClient, db: Database[dict[str, Any]], parts: Parts, caplog: pytest.LogCaptureFixture
 ) -> None:
     porch = a_porch(db, connected=False)
@@ -895,7 +860,7 @@ def test_a_connect_is_stored_and_node_is_told(
     assert doorbell["presence"] == {"via": "iot", "version": 3, "at": at}
     assert list(doorbell["presence"]) == ["via", "version", "at"]
     assert doorbell["lastContactAt"] == at
-    assert parts.orders.given == [DoorbellPresence(doorbell=porch.id, connected=True)]
+    assert parts.news.frames("presence") == [{"type": "presence", "connected": True}]
     assert f"Presence: {porch.device_id} connected" in caplog.text
 
 
@@ -924,7 +889,7 @@ def test_the_old_connections_disconnect_landing_after_the_new_connect_is_stale(
     handle(app, presence(porch.device_id, False, version=4, at=at + timedelta(seconds=2)))
 
     assert stored(db, porch)["connected"] is True
-    assert parts.orders.given == [DoorbellPresence(doorbell=porch.id, connected=True)]
+    assert parts.news.frames("presence") == [{"type": "presence", "connected": True}]
 
 
 def test_the_same_connection_ending_wins_and_a_duplicate_changes_nothing(
@@ -944,9 +909,9 @@ def test_the_same_connection_ending_wins_and_a_duplicate_changes_nothing(
     handle(app, presence(porch.device_id, False, version=5, at=at + timedelta(seconds=10)))
 
     assert stored(db, porch)["connected"] is False
-    assert parts.orders.given == [
-        DoorbellPresence(doorbell=porch.id, connected=True),
-        DoorbellPresence(doorbell=porch.id, connected=False),
+    assert parts.news.frames("presence") == [
+        {"type": "presence", "connected": True},
+        {"type": "presence", "connected": False},
     ]
     assert f"Presence: {porch.device_id} disconnected (MQTT_KEEP_ALIVE_TIMEOUT)" in caplog.text
 

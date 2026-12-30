@@ -70,6 +70,7 @@ def create_app(
             settings, http_transport=http_transport, news=news, orders=orders, link=link
         ) as resources:
             await RateLimits(resources.db).prepare()
+            await accounts.start(resources)
             await notifications.start(resources)
             await updates.start(resources)
             await events.start(resources)

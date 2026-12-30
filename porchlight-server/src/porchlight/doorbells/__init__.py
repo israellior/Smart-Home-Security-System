@@ -26,6 +26,9 @@ Moves from Node one part at a time in step 4. Moved so far:
   (_presence.py), its signal, the faces after its hello and its verdict on
   each photo (_faces.py), the networks it sees and how a move goes
   (_wifi.py).
+- the factory (2026-12-30, when Node's server went): minting a doorbell's
+  identity and claim code (_minting.py), for the `porchlight mint` command
+  (porchlight/factory.py), Node's scripts/mint-device.mjs.
 
 Other modules use only what this file exports. The package's other files
 are private (named _like_this.py), and `lint-imports` checks that.
@@ -42,6 +45,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from porchlight.doorbells import _doorbell_routes, _face_routes, _faces, _hardware_routes, _wifi
 from porchlight.doorbells._access import CallingDoorbell, DoorbellInPath, Member, MemberOf, OwnerOf
 from porchlight.doorbells._certificates import Identities, identities
+from porchlight.doorbells._codes import usable_key
 from porchlight.doorbells._doorbell_routes import UnreadCounts
 from porchlight.doorbells._doorbells import (
     SOFTWARE_FIELDS,
@@ -55,6 +59,7 @@ from porchlight.doorbells._face_routes import PHOTO_PATH, made_photos
 from porchlight.doorbells._face_routes import photos as photo_bucket
 from porchlight.doorbells._faces import MAX_PHOTO_BYTES
 from porchlight.doorbells._issuing import CertificateRefused, Issued, issue_certificate
+from porchlight.doorbells._minting import Factory, Minted, MintRefused, device_id_of, is_device_id
 from porchlight.doorbells._people import People
 from porchlight.doorbells._photos import PhotoBucket
 from porchlight.doorbells._presence import Presence, apply_presence, forget_link, link_of, link_reading
@@ -91,6 +96,17 @@ async def start(r: Resources) -> None:
     await Memberships(r.db).prepare()
     await People(r.db).prepare()
     made_photos(r)
+
+
+def claim_key(r: Resources) -> str | None:
+    """The key claim codes are hashed with, if it's long enough to use."""
+    pepper = r.settings.claim_code_pepper
+    return usable_key(pepper.get_secret_value() if pepper else None)
+
+
+def factory(r: Resources, *, key: str) -> Factory:
+    """The factory's side of the doorbells, for the `porchlight mint` command."""
+    return Factory(r.db, identities(r), key=key)
 
 
 async def people_wanting(
@@ -159,23 +175,30 @@ __all__ = [
     "CertificateRefused",
     "Doorbell",
     "DoorbellInPath",
+    "Factory",
     "Identities",
     "Issued",
     "Member",
     "MemberOf",
+    "MintRefused",
+    "Minted",
     "OwnerOf",
     "PhotoBucket",
     "Presence",
     "Software",
     "UnreadCounts",
     "apply_presence",
+    "claim_key",
+    "device_id_of",
     "document",
     "faces_hello",
     "faces_verdicts",
+    "factory",
     "forget_doorbell",
     "forget_faces",
     "forget_link",
     "identities",
+    "is_device_id",
     "issue_certificate",
     "leave_everything",
     "link_of",

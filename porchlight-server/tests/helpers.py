@@ -280,7 +280,9 @@ def a_person(
 ) -> ObjectId:
     """Someone on the doorbell, with these alerts on. Their id."""
     user_id = user_id or ObjectId()
-    db["users"].update_one({"_id": user_id}, {"$setOnInsert": {"name": name}}, upsert=True)
+    # Everyone has an email, and only one person has each (users' email_1).
+    person = {"name": name, "email": f"{user_id}@example.com"}
+    db["users"].update_one({"_id": user_id}, {"$setOnInsert": person}, upsert=True)
     db["memberships"].insert_one(
         {"device": porch.id, "user": user_id, "role": role, "notifRing": ring, "notifMotion": motion}
     )

@@ -13,7 +13,7 @@ from bson import ObjectId
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
 
-from porchlight.shared.database import now
+from porchlight.shared.database import ensure_index, now
 from porchlight.shared.resources import Document
 
 MAX_PER_PERSON = 20
@@ -49,6 +49,13 @@ class Subscriptions:
 
     def __init__(self, db: AsyncDatabase[Document]) -> None:
         self._subscriptions = db["pushsubscriptions"]
+
+    async def prepare(self) -> None:
+        """Node's indexes, with Mongoose's names and options: a person's
+        browsers found at once, and each browser saved once (`save` relies
+        on the second of two saves at once being refused)."""
+        await ensure_index(self._subscriptions, [("user", 1)], name="user_1")
+        await ensure_index(self._subscriptions, [("endpoint", 1)], name="endpoint_1", unique=True)
 
     async def save(self, *, user: ObjectId, endpoint: str, p256dh: str, auth: str, user_agent: str) -> None:
         """Saves the browser's subscription as this person's. Saving the same

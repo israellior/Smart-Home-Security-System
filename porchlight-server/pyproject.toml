@@ -59,7 +59,7 @@ containers = ["porchlight"]
 # they may, which the acyclic rule below keeps from going in a circle.
 layers = [
     "__main__",
-    "api | worker",
+    "api | worker | factory",
     # Above the modules: what reaches into several of them at once (removals;
     # the doorbells' link: its inbox reader and certificate route; and the
     # browsers' socket).

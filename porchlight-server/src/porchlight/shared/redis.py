@@ -21,7 +21,6 @@ state.py's, and isn't best-effort.
 import asyncio
 import json
 import logging
-import math
 import re
 import secrets
 from collections.abc import Awaitable, Callable, Mapping
@@ -213,49 +212,15 @@ class ForgetDoorbell:
     doorbell: ObjectId
 
 
-@dataclass(frozen=True)
-class DoorbellPresence:
-    """A doorbell came online or went away, as IoT Core's connect and
-    disconnect events say once the database agrees it changed (module 8):
-    the screens told, its last signal reading dropped, and on a disconnect
-    the talk button let go (Node's deviceConnected, deviceDisconnected)."""
-
-    doorbell: ObjectId
-    connected: bool
-
-
-@dataclass(frozen=True)
-class LinkReading:
-    """A doorbell's Wi-Fi signal (module 8): Node keeps the latest for a
-    screen that opens later, and passes it to those open now (handleLink).
-    `rssi` in dBm, -120 to 0, or None; `ssid` at most 32 bytes, or None."""
-
-    doorbell: ObjectId
-    rssi: float | None
-    ssid: str | None
-
-
-@dataclass(frozen=True)
-class CallStatus:
-    """A doorbell's live call, as it reports it (module 8): `live`, `down`
-    or `ended`, for the viewer sessions Node holds (handleCallStatus)."""
-
-    doorbell: ObjectId
-    state: str
-    session: str | None
-
-
-type Order = EndMember | EndUser | ForgetDoorbell | DoorbellPresence | LinkReading | CallStatus
+type Order = EndMember | EndUser | ForgetDoorbell
 """What only the holder of a screen can do, asked of it. Each is a Command
-(GoF): a name and its fields, carried to every copy. The first three are
-carried out by the copies (the screens package) and by Node; the last three
-by Node alone, for its screens and calls until it stops (module 8): the
-copies keep those in Redis themselves (module 9)."""
+(GoF): a name and its fields, carried to every copy, which carries it out
+(the screens package)."""
 
 
 def order_message(order: Order) -> dict[str, object]:
-    """An order as it goes on the channel (Node's orders.js reads it). Every
-    field is sent, with null where there is nothing: Node checks each."""
+    """An order as it goes on the channel, in the form Node's orders.js
+    read, so the two servers could share it while both ran."""
     match order:
         case EndMember(doorbell=doorbell, user=user):
             return {"order": "end-member", "doorbell": str(doorbell), "user": str(user)}
@@ -266,14 +231,6 @@ def order_message(order: Order) -> dict[str, object]:
             return message
         case ForgetDoorbell(doorbell=doorbell):
             return {"order": "forget-doorbell", "doorbell": str(doorbell)}
-        case DoorbellPresence(doorbell=doorbell, connected=connected):
-            return {"order": "doorbell-presence", "doorbell": str(doorbell), "connected": connected}
-        case LinkReading(doorbell=doorbell, rssi=rssi, ssid=ssid):
-            # A whole number of dBm is sent as one: -61, not -61.0.
-            sent = int(rssi) if rssi is not None and math.isfinite(rssi) and rssi == int(rssi) else rssi
-            return {"order": "link", "doorbell": str(doorbell), "rssi": sent, "ssid": ssid}
-        case CallStatus(doorbell=doorbell, state=state, session=session):
-            return {"order": "call-status", "doorbell": str(doorbell), "state": state, "session": session}
 
 
 class Orders(Protocol):
@@ -341,8 +298,7 @@ def read_news(message: str | bytes) -> tuple[str, dict[str, object]] | None:
 
 def read_order(message: str | bytes) -> Order | None:
     """The order in a message on the orders channel, checked as Node's
-    orders.js checks it, or None (logged). Only the orders the copies carry
-    out: the three for Node alone are left to it, without a word."""
+    orders.js checked it, or None (logged)."""
     if len(message) > MAX_MESSAGE_BYTES:
         log.warning("Orders: a message over 64 KiB, dropped")
         return None
@@ -356,8 +312,6 @@ def read_order(message: str | bytes) -> Order | None:
         return None
     fields = cast(dict[str, object], given)
     name = fields.get("order")
-    if name in NODES_ORDERS:
-        return None
     doorbell, user = _id(fields.get("doorbell")), _id(fields.get("user"))
     match name:
         case "end-member" if doorbell is not None and user is not None:
@@ -375,10 +329,6 @@ def read_order(message: str | bytes) -> Order | None:
             pass
     log.warning("Orders: %r that is not one, dropped", name if isinstance(name, str) else type(name).__name__)
     return None
-
-
-NODES_ORDERS = frozenset({"doorbell-presence", "link", "call-status"})
-"""For Node's screens and calls (module 8), which the copies keep in Redis themselves."""
 
 
 type NewsListener = Callable[[str, dict[str, object]], Awaitable[None]]

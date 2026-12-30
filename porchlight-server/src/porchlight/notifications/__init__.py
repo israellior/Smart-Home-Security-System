@@ -25,9 +25,10 @@ async def start(r: Resources) -> None:
     """Run once when the api starts. Builds the push sender now rather than
     on the first request, so a key pair that doesn't match stops the server
     at once (and a deploy rolls back) instead of failing on the first test.
-    And the delivery log's indexes, as Node's Mongoose makes them: newest
-    first per person, and gone after 30 days."""
+    And the indexes, as Node's Mongoose made them: the subscriptions', and
+    the delivery log's (newest first per person, gone after 30 days)."""
     r.per_app(web_push)
+    await Subscriptions(r.db).prepare()
     deliveries = r.db["notificationdeliveries"]
     await ensure_index(deliveries, [("user", 1), ("createdAt", -1)], name="user_1_createdAt_-1")
     await ensure_index(

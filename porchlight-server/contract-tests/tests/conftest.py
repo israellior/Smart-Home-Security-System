@@ -24,7 +24,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     if bench.STAND_INS and not fake_iot.CERTIFICATE.is_file():
         pytest.exit(
             "The fake IoT Core has no certificate. Make one with `uv run python -m harness.fake_iot`, "
-            "then start Node trusting it (README.md).",
+            "then start the server (README.md).",
             returncode=2,
         )
 

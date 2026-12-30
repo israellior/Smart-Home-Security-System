@@ -12,13 +12,10 @@ from bson import ObjectId
 
 from porchlight.shared.redis import (
     MAX_MESSAGE_BYTES,
-    CallStatus,
-    DoorbellPresence,
     EndMember,
     EndUser,
     ForgetDoorbell,
     Hub,
-    LinkReading,
     LocalNews,
     LocalOrders,
     Order,
@@ -70,22 +67,14 @@ def test_the_orders_the_copies_carry_out_read_back_as_given(order: Order) -> Non
     assert read_order(json.dumps(order_message(order))) == order
 
 
-def test_nodes_own_orders_are_left_to_it_without_a_word(caplog: pytest.LogCaptureFixture) -> None:
-    for order in (
-        DoorbellPresence(doorbell=DOORBELL, connected=True),
-        LinkReading(doorbell=DOORBELL, rssi=-60, ssid="Home"),
-        CallStatus(doorbell=DOORBELL, state="live", session="s-1"),
-    ):
-        assert read_order(json.dumps(order_message(order))) is None
-    assert caplog.text == ""
-
-
 @pytest.mark.parametrize(
     "message",
     [
         "not json",
         "[]",
         json.dumps({"order": "reboot", "doorbell": str(DOORBELL)}),
+        # What the worker told Node while it ran (module 8), until 2026-12-30.
+        json.dumps({"order": "call-status", "doorbell": str(DOORBELL), "state": "live", "session": None}),
         json.dumps({"order": 1}),
         json.dumps({"order": "end-member", "doorbell": str(DOORBELL)}),
         json.dumps({"order": "end-member", "doorbell": "d1", "user": str(USER)}),

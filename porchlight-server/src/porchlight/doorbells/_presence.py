@@ -46,7 +46,6 @@ from bson import ObjectId
 
 from porchlight.doorbells._doorbells import Doorbell, Doorbells
 from porchlight.shared.database import MISSING, js_finite, js_round
-from porchlight.shared.redis import DoorbellPresence, LinkReading
 from porchlight.shared.resources import Resources
 from porchlight.shared.state import StateUnavailable, clock
 
@@ -95,7 +94,6 @@ async def apply_presence(
         return Presence.STALE
     if before == connected:
         return Presence.UNCHANGED
-    await r.orders.give(DoorbellPresence(doorbell=doorbell_id, connected=connected))
     await forget_link(r, doorbell_id)
     await r.news.tell(doorbell_id, {"type": "presence", "connected": connected})
     return Presence.CONNECTED if connected else Presence.DISCONNECTED
@@ -132,8 +130,7 @@ async def link_reading(r: Resources, doorbell: Doorbell, frame: Mapping[str, Any
     """Its Wi-Fi signal, every half minute or so from the doorbell's bridge
     (Node's handleLink): checked as Node checks it, kept for screens that
     open later and passed to those open now, at most every five seconds.
-    Node is handed it too, for its own screens until it stops. A reading
-    that isn't one goes nowhere."""
+    A reading that isn't one goes nowhere."""
     # Null is "no reading"; left out, it is no message at all, as in Node.
     rssi = frame.get("rssi", MISSING)
     if rssi is not None and not (js_finite(rssi) and RSSI[0] <= rssi <= RSSI[1]):
@@ -141,8 +138,6 @@ async def link_reading(r: Resources, doorbell: Doorbell, frame: Mapping[str, Any
     ssid = frame.get("ssid")
     if not isinstance(ssid, str) or not ssid or len(ssid.encode("utf-8", "surrogatepass")) > MAX_SSID_BYTES:
         ssid = None
-    await r.orders.give(LinkReading(doorbell=doorbell.id, rssi=rssi, ssid=ssid))
-
     value = None if rssi is None else js_round(rssi)
     at = clock()
     try:

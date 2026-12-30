@@ -1,26 +1,14 @@
 # Contract tests
 
 Black-box tests of the Porchlight API, run over HTTP against whichever server
-`PORCHLIGHT_BASE_URL` points at. During the rewrite there are two ways to
-run them:
+`PORCHLIGHT_BASE_URL` points at: by default the Python server behind the
+bench's router (`localhost:4500`), as it is behind the load balancer in
+production.
 
-- against **Node alone** (`porchlight-backend`, on `localhost:4400`), the
-  server as it was before the move;
-- against **the pair** behind the bench's router (`localhost:4500`). The
-  router sends each route to the server that owns it, using the same path
-  rules as the load balancer in production. Today that means `/api/push/*`,
-  `/api/releases`, a doorbell's events (`/api/devices/{id}/events...`),
-  `/api/clips/*`, a doorbell's faces (`/api/devices/{id}/faces...`), the
-  doorbell commands (`/api/devices/{id}/update` and `.../wifi...`) and the
-  app's main screen (`/api/devices`, claim, join, a doorbell's details and
-  settings, `/preferences`, `/seen`, `/share-code`, `/members`), deleting a
-  doorbell, removing someone and the account (`/api/auth/me`,
-  `/api/auth/sign-out-everywhere`), and the doorbell's own calls
-  (`/api/devices/{id}/self`, `/api/devices/{id}/iot-certificate`) go to
-  Python, and everything else to Node, the sockets included. What the
-  doorbells say through IoT Core is read by the Python server's worker.
-
-A module moves only when the whole suite passes against the pair.
+During the rewrite they ran against Node (`porchlight-backend`) alone and
+against the pair, the router sending each route to the server that owned it
+with the load balancer's rules. A module moved to Python only when the whole
+suite passed against the pair. Node was switched off on 2026-12-30.
 
 On error bodies the tests check the status and the `{"error": "..."}` shape,
 not the wording. The doorbell and the app act on the status; the words can
@@ -58,8 +46,9 @@ that must never be sent (`harness/doorbell_json.py`), and an event's against
 the fields the app reads (`harness/event_json.py`), not against every stored
 field, so the Python server needn't copy Mongo's insides.
 
-A full run makes about 55 people and takes about five minutes, most of it
-minting doorbells and waiting on the doorbell's queue.
+A full run makes about 55 people and takes about ten minutes, most of it
+minting doorbells (a `porchlight mint` each) and waiting on the doorbell's
+queue.
 
 The certificate's 200 and 429 answers need IoT Core's control plane, which
 the bench has no stand-in for. The push key's 200 needs a server with push
@@ -76,7 +65,7 @@ those tests stop at who may ask and the "not available" answers.
 | --- | --- |
 | `tests/` | the tests, one file per group, and `conftest.py` with the shared fixtures (`doorbell`, `sockets`, `link`, `build_machine`, `people`) |
 | `harness/` | what the tests share: settings (`bench.py`), requests as a caller (`api.py`), doorbells, people, a doorbell's clips and alerts (`clips.py`), releases as the publish script makes them (`releases.py`), a browser's `/signal` socket (`browser_socket.py`), a doorbell on its link (`doorbell_link.py`) and the fake IoT Core it is heard through (`fake_iot.py`), waiting for what the server does next (`waiting.py`), and the app's common steps (`app.py`) |
-| `bench/` | the bench: Docker services, the router's rules (`Caddyfile`), each server's settings (`node.env`, `python.env`), and, not committed, the fake IoT Core's certificate and the test pool's settings (`cognito.env`) |
+| `bench/` | the bench: Docker services, the router (`Caddyfile`), the server's settings (`python.env`), and, not committed, the fake IoT Core's certificate and the test pool's settings (`cognito.env`) |
 
 ## The bench
 
@@ -89,53 +78,40 @@ Everything runs on your machine, with no AWS account and no secrets:
 - **ElasticMQ** (`softwaremill/elasticmq-native:1.7.1`) on `127.0.0.1:9324`,
   a stand-in for the doorbells' inbox, the SQS queue IoT Core's rules fill
   (`bench/elasticmq.conf`). The tests put doorbell messages in it, and the
-  Python worker reads them (or Node, started with `INBOX_READER=node`).
+  worker reads them.
 - **Redis** (`valkey/valkey:9.2.2-alpine`) on `127.0.0.1:26379`, a one-node
-  cluster, as ElastiCache Serverless is a cluster behind one address. Python
-  publishes live news there, and each server passes it on to the browsers'
-  sockets it holds (the router sends them to Python); Python keeps the live
-  calls and the turns there too. Each server
-  signs in as its own user, `porchlight-server` and `porchlight-api`, with
-  the access AWS gives it (`infra/terraform/redis.tf`), and with a pass
-  signed as in AWS for a cache AWS doesn't have (`porchlight-bench`): Node
-  signs with your `aws login` session, Python with stand-in keys
-  (`python.env`). The bench takes any pass; the servers' own tests check
-  them.
+  cluster, as ElastiCache Serverless is a cluster behind one address. The
+  server publishes live news there for the browsers' sockets, and keeps the
+  live calls and the turns there. It signs in as its own user,
+  `porchlight-server`, with the access AWS gives it
+  (`infra/terraform/redis.tf`), and with a pass signed as in AWS, with
+  stand-in keys (`python.env`), for a cache AWS doesn't have
+  (`porchlight-bench`). The bench takes any pass; the server's own tests
+  check them.
 - **a fake IoT Core** on `https://127.0.0.1:9443`, run by the tests
   themselves (`harness/fake_iot.py`): what the server publishes to a
   doorbell lands there, and the tests read it. HTTPS, because the server
   always calls IoT Core that way, with a throwaway certificate made on your
   laptop (step 0).
-- **the Node API** on `localhost:4400`, configured by `bench/node.env`, plus
-  `bench/cognito.env` for sign-in. Its doorbell link points at the two
-  stand-ins, and IoT Core's control plane (issuing certificates) at an
-  address nothing answers at, so nothing reaches AWS. KVS and push are off
-  because their settings are missing. It has a test-only release
-  token, so the tests can publish releases to it. `INBOX_READER=python`
-  leaves the inbox and the update round to the Python worker, as in
-  production after module 8's switch; to test Node alone, start it with
-  `INBOX_READER=node` (step 2), which the file doesn't override.
 - **the Python server** on `localhost:8000`, configured by
-  `bench/python.env` plus `bench/cognito.env`. It shares the bench's Mongo
-  with Node, as the two servers share DocumentDB in production, and Redis
-  and S3Mock too. Its doorbell link points at the fake IoT Core, as Node's
-  does, so a change to the faces reaches the test doorbell. IoT Core's
-  control plane (retiring a deleted doorbell's certificates) points at the
-  same dead address as Node's, and KVS is off, as on Node. Push is off
-  because the keys are missing, the same as on Node. Its Cognito calls
-  (signing out everywhere, deleting an account) reach the test pool, signed
-  with the `cognito.env` profile through the AWS CLI
-  (`COGNITO_ADMIN_VIA_CLI`), as the tests' own admin calls are: the tests
-  check that a deleted person is gone there.
+  `bench/python.env` plus `bench/cognito.env`, on the bench's Mongo, Redis
+  and S3Mock. Its doorbell link points at the two stand-ins, and IoT Core's
+  control plane (issuing and retiring certificates) at an address nothing
+  answers at, so nothing reaches AWS. KVS and push are off because their
+  settings are missing. It has a test-only release token, so the tests can
+  publish releases to it. Its Cognito calls (signing out everywhere,
+  deleting an account) reach the test pool, signed with the `cognito.env`
+  profile through the AWS CLI (`COGNITO_ADMIN_VIA_CLI`), as the tests' own
+  admin calls are: the tests check that a deleted person is gone there.
 - **the Python worker**, the same settings and the command `worker`: it
-  reads the inbox and runs the update round. A doorbell's certificate call
-  reaches IoT Core's control plane at the dead address, as Node's does.
+  reads the inbox and runs the update round.
+- **the factory**, `porchlight mint`, run by the tests with the same
+  settings whenever they need a doorbell (below).
 - **the router** (`caddy:2.11.9-alpine`) on `127.0.0.1:4500`, which stands
-  in for the load balancer. It sends the routes of the modules that have
-  moved to Python, the browsers' socket (`/signal`) included, and
-  everything else to Node (`bench/Caddyfile`). Like the ALB, it adds no
-  `Server` or `Via` header, and it keeps an idle connection to Python for
-  60 seconds, as the ALB does, under the server's own 65.
+  in for the load balancer and sends everything to the server
+  (`bench/Caddyfile`). Like the ALB, it adds no `Server` or `Via` header,
+  and it keeps an idle connection to the server for 60 seconds, as the ALB
+  does, under the server's own 65.
 - **people** in the test user pool, a real Cognito pool kept for the tests
   (`infra/terraform/contract-tests.tf`). It costs nothing within Cognito's
   free tier.
@@ -168,8 +144,8 @@ AWS_PROFILE=porchlight
 Without this file, the tests that need people fail at their first person;
 the doorbell's tests still run.
 
-The fake IoT Core needs a certificate, which Node is told to trust (step 2).
-From `porchlight-server/contract-tests`:
+The fake IoT Core needs a certificate, which the server trusts
+(`python.env`'s `IOT_DATA_CA_BUNDLE`). From `porchlight-server/contract-tests`:
 
 ```sh
 uv run python -m harness.fake_iot
@@ -182,8 +158,7 @@ good for a year, and ignored by git. Run it again when it runs out.
 
 The tests make and delete people through Cognito's admin API, and the
 server calls Cognito when someone signs out everywhere or leaves. Both use
-your `aws login` session (it lasts up to 12 hours), and Node signs its
-Redis passes with it:
+your `aws login` session (it lasts up to 12 hours):
 
 ```sh
 aws login --profile porchlight
@@ -195,36 +170,9 @@ From `porchlight-server/contract-tests`:
 docker compose -f bench/compose.yaml up -d
 ```
 
-### 2. Start the Node API with the bench settings
+### 2. Start the server and its worker
 
-From `porchlight-backend`, with `DOTENV_CONFIG_PATH` naming the bench file
-(an absolute path), so the API reads it instead of `.env`, `--env-file`
-adding the test pool, and `NODE_EXTRA_CA_CERTS` trusting the fake IoT
-Core's certificate:
-
-```powershell
-$bench = "$PWD\..\porchlight-server\contract-tests\bench"
-$env:DOTENV_CONFIG_PATH = "$bench\node.env"
-$env:NODE_EXTRA_CA_CERTS = "$bench\fake-iot\cert.pem"
-node --env-file="$bench\cognito.env" server.js
-```
-
-```sh
-bench="$PWD/../porchlight-server/contract-tests/bench"
-NODE_EXTRA_CA_CERTS="$bench/fake-iot/cert.pem" DOTENV_CONFIG_PATH="$bench/node.env" \
-  node --env-file="$bench/cognito.env" server.js
-```
-
-It's ready when it prints `Porchlight API listening on http://localhost:4400`,
-after `Device inbox and update round: the Python server's worker's
-(INBOX_READER=python)`. To test Node alone, start it with `INBOX_READER=node`
-in front (`$env:INBOX_READER = "node"` in PowerShell): it then prints
-`Device inbox: reading porchlight-device-inbox` instead.
-
-### 3. For the pair: start the Python server and its worker
-
-Skip this step to test Node alone. In two more terminals, from
-`porchlight-server`:
+In two more terminals, from `porchlight-server`:
 
 ```sh
 uv run --env-file contract-tests/bench/python.env --env-file contract-tests/bench/cognito.env porchlight api
@@ -236,20 +184,13 @@ The router reaches it there from inside Docker, through
 `host.docker.internal`. The worker is ready when it logs `Worker started:
 the inbox and the update round`.
 
-### 4. Run the tests
+### 3. Run the tests
 
-From `porchlight-server/contract-tests`, against the pair:
+From `porchlight-server/contract-tests`:
 
 ```sh
-PORCHLIGHT_BASE_URL=http://localhost:4500 PORCHLIGHT_ROLLBACK=true uv run pytest
+uv run pytest
 ```
-
-```powershell
-$env:PORCHLIGHT_BASE_URL = "http://localhost:4500"; $env:PORCHLIGHT_ROLLBACK = "true"; uv run pytest
-```
-
-Against Node alone, leave `PORCHLIGHT_BASE_URL` unset: it defaults to
-`http://localhost:4400`.
 
 The first run makes `.venv` with Python 3.15 and the libraries in `uv.lock`.
 One file: `uv run pytest tests/test_account.py`; one test: add
@@ -270,10 +211,10 @@ Everything on the bench lives in memory, so this leaves nothing behind.
 
 There's no endpoint that makes a doorbell, on purpose: a credential is made
 only at the factory. So `harness.doorbells.mint()` runs the server's factory
-command (`scripts/mint-device.mjs`) with the bench settings and reads the
-birth certificate it prints. A test that asks for the `doorbell` fixture
-gets a freshly minted one, with an id starting `ct-`, so tests never share
-state.
+command (`porchlight mint --json`, in `porchlight-server`) with the bench
+server's settings (`bench/python.env` and `bench/cognito.env`), and reads the birth certificate it
+prints. A test that asks for the `doorbell` fixture gets a freshly minted
+one, with an id starting `ct-`, so tests never share state.
 
 ## How tests get an event
 
@@ -294,10 +235,6 @@ sends them (`pi/server-bridge.py` in the device repo), and reads what the
 server published to the doorbell from the fake IoT Core. The `link` fixture
 gives a test that; `bring_online()` connects a claimed doorbell and says
 its hello, and waits until the server has taken both in.
-
-Node also has `POST /api/devices/{id}/events`, but only its developer
-script `scripts/ring.mjs` calls it, not the app or the doorbell, so the
-tests don't use it and it isn't part of the contract.
 
 ## How tests get a person
 
@@ -325,20 +262,20 @@ All are environment variables; set them only to change a default.
 
 | Variable | Default | What it is |
 | --- | --- | --- |
-| `PORCHLIGHT_BASE_URL` | `http://localhost:4400` | the server under test |
-| `PORCHLIGHT_MINT_COMMAND` | `node scripts/mint-device.mjs --json --device-id` | the factory command; the id is added at the end |
-| `PORCHLIGHT_MINT_DIR` | `../../porchlight-backend` | where the factory command runs |
-| `PORCHLIGHT_MINT_DOTENV` | `bench/node.env` | the settings file for the factory command |
+| `PORCHLIGHT_BASE_URL` | `http://localhost:4500` | the server under test (on the bench, the router in front of it) |
+| `PORCHLIGHT_MINT_COMMAND` | `uv run porchlight mint --json --device-id` | the factory command; the id is added at the end |
+| `PORCHLIGHT_MINT_DIR` | `..` (`porchlight-server`) | where the factory command runs |
+| `PORCHLIGHT_MINT_ENV` | `bench/python.env` | the settings the factory command is given, over the environment's, with `PORCHLIGHT_BENCH_ENV`'s |
 | `PORCHLIGHT_IOT` | `true` with the stand-ins, else `false` | `true` when the server connects doorbells through IoT Core |
-| `PORCHLIGHT_DEVICE_INBOX_URL` | from `bench/node.env` | the doorbells' inbox the server reads (on the bench, ElasticMQ) |
-| `PORCHLIGHT_IOT_DATA_ENDPOINT` | from `bench/node.env` | where the server publishes to doorbells (on the bench, the fake IoT Core listens there) |
+| `PORCHLIGHT_DEVICE_INBOX_URL` | from `bench/python.env` | the doorbells' inbox the server reads (on the bench, ElasticMQ) |
+| `PORCHLIGHT_IOT_DATA_ENDPOINT` | from `bench/python.env` | where the server publishes to doorbells (on the bench, the fake IoT Core listens there) |
 | `PORCHLIGHT_FAKE_IOT_DIR` | `bench/fake-iot` | the fake IoT Core's certificate and key |
 | `PORCHLIGHT_VIDEO` | `false` | `true` when the server has live video (Kinesis Video Streams) |
 | `PORCHLIGHT_PUSH` | `false` | `true` when the server has the keys to send browser notifications |
-| `PORCHLIGHT_ROLLBACK` | `false` | `true` when publishing an older version again rolls the fleet back (quirk 10): the new server, so the pair |
-| `PORCHLIGHT_RELEASE_TOKEN` | from `bench/node.env` | the token for publishing releases. Never a real server's: a release published there is offered to every doorbell on it |
+| `PORCHLIGHT_ROLLBACK` | `true` | `true` when publishing an older version again rolls the fleet back (quirk 10), as the Python server does (Node didn't) |
+| `PORCHLIGHT_RELEASE_TOKEN` | from `bench/python.env` | the token for publishing releases. Never a real server's: a release published there is offered to every doorbell on it |
 | `PORCHLIGHT_CLIENT_ORIGIN` | `http://localhost:5173` | the app's origin, the one the API allows for CORS |
-| `PORCHLIGHT_BENCH_ENV` | `bench/cognito.env` | the file the next three come from when not set |
+| `PORCHLIGHT_BENCH_ENV` | `bench/cognito.env` | the file the next three come from when not set; the factory command is given it too |
 | `PORCHLIGHT_COGNITO_USER_POOL_ID` | from `cognito.env` | the test user pool |
 | `PORCHLIGHT_COGNITO_CLIENT_ID` | from `cognito.env` | the app client the server checks tokens against |
 | `PORCHLIGHT_AWS_PROFILE` | from `cognito.env` | the AWS profile for the admin calls; none means the SDK's usual search (CI) |

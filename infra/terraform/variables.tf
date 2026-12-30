@@ -206,7 +206,7 @@ variable "screens_to_python_percent" {
   # kept by whichever server has its screens, and Node and Python don't
   # share theirs. 0 and a Node restart is the way back while Node still has
   # the routes (server.tf, screens_routes).
-  default = 0
+  default = 100
 
   validation {
     condition     = contains([0, 100], var.screens_to_python_percent)

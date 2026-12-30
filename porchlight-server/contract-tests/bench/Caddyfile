@@ -1,24 +1,14 @@
-# The bench's stand-in for the load balancer in front of both servers while
-# the backend is rewritten: the same path rules as the ALB, so the contract
-# tests run against the pair the way production will. A module's rule is
-# added here when it moves (docs/backend-rewrite-plan.md, step 4).
+# The bench's stand-in for the load balancer: everything to the Python
+# server, as the ALB's default action sends it (loadbalancer.tf). Until
+# 2026-12-30 it split the routes between Node and Python, module by module,
+# as the ALB did during the rewrite (docs/backend-rewrite-plan.md).
 #
-# Both servers run on the laptop, outside Docker; host.docker.internal is
+# The server runs on the laptop, outside Docker; host.docker.internal is
 # the laptop as seen from this container.
 {
 	admin off
 	auto_https off
 	persist_config off
-}
-
-# The Python server, kept as the ALB keeps its targets: an idle connection
-# for 60 s (loadbalancer.tf's idle_timeout), under the server's own 65 s.
-(python) {
-	reverse_proxy host.docker.internal:8000 {
-		transport http {
-			keepalive 60s
-		}
-	}
 }
 
 :4500 {
@@ -28,102 +18,11 @@
 		-Via
 	}
 
-	# Notifications: the Python server.
-	handle /api/push/* {
-		import python
-	}
-
-	# Updates' catalogue (releases): the Python server. A doorbell's update
-	# (/api/devices/:id/update) stays with Node.
-	@releases path /api/releases /api/releases/*
-	handle @releases {
-		import python
-	}
-
-	# Events: the Python server. The Activity list, saving and playback
-	# under a doorbell, and the doorbell's clip upload. Its recordings
-	# (/recordings) are with Live view, below.
-	@events path_regexp ^/api/devices/[^/]+/events(/.*)?$
-	handle @events {
-		import python
-	}
-	handle /api/clips/* {
-		import python
-	}
-
-	# The faces a doorbell knows (Doorbells, module 4): the Python server.
-	# The people and their photos. The doorbell's side of it (the list sent
-	# after its hello, its verdict on each photo) comes through the inbox,
-	# which the Python worker reads (module 8).
-	@faces path_regexp ^/api/devices/[^/]+/faces(/.*)?$
-	handle @faces {
-		import python
-	}
-
-	# Asking the doorbell to do something (module 5): the Python server.
-	# Update now, and scanning for and joining a network. What the doorbell
-	# answers (its progress, the networks it sees, how the move goes) comes
-	# through the inbox, which the Python worker reads (module 8).
-	@commands path_regexp ^/api/devices/[^/]+/(update|wifi)(/.*)?$
-	handle @commands {
-		import python
-	}
-
-	# The app's main screen (Doorbells, module 6): the Python server. The
-	# list, adding, claiming, joining, a doorbell's details and settings, a
-	# person's notification settings and seen mark, the share code and the
-	# members list. A doorbell's own path takes GET and PATCH here; DELETE
-	# is module 7's, below.
-	@doorbells path_regexp ^/api/devices(/?|/(claim|join)/?|/[^/]+/(preferences|seen|share-code|members)/?)$
-	handle @doorbells {
-		import python
-	}
-	@doorbell {
-		path_regexp ^/api/devices/[^/]+/?$
-		method GET PATCH
-	}
-	handle @doorbell {
-		import python
-	}
-
-	# The doorbell's own calls (module 8): its /self and its IoT Core
-	# certificate, by its name on the hardware. What it says through the
-	# inbox is read by the Python worker (node.env's INBOX_READER).
-	@hardware path_regexp ^/api/devices/[^/]+/(self|iot-certificate)/?$
-	handle @hardware {
-		import python
-	}
-
-	# Deleting a doorbell, removing someone, and the account (module 7): the
-	# Python server. It asks Node over Redis to close the live connections
-	# that Node still holds.
-	@removals {
-		path_regexp ^/api/devices/[^/]+(/members/[^/]+)?/?$
-		method DELETE
-	}
-	handle @removals {
-		import python
-	}
-	@accounts path_regexp ^/api/auth/(me|sign-out-everywhere)/?$
-	handle @accounts {
-		import python
-	}
-
-	# The screens and the live view (module 9): the Python server. The
-	# browsers' socket, the way in to a doorbell's call, the two turns, and
-	# recordings made from the live view. What the doorbell says about its
-	# call comes through the inbox, which the Python worker reads.
-	@screens path_regexp ^/signal/?$
-	handle @screens {
-		import python
-	}
-	@liveview path_regexp ^/api/devices/[^/]+/(live|talk|record|recordings)(/.*)?$
-	handle @liveview {
-		import python
-	}
-
-	# Everything else: Node.
-	handle {
-		reverse_proxy host.docker.internal:4400
+	# Kept as the ALB keeps its targets: an idle connection for 60 s
+	# (loadbalancer.tf's idle_timeout), under the server's own 65 s.
+	reverse_proxy host.docker.internal:8000 {
+		transport http {
+			keepalive 60s
+		}
 	}
 }

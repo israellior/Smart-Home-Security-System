@@ -160,7 +160,8 @@ def someone(db: Database[dict[str, Any]], name: str = "Lior", *, usernames: tupl
             "_id": user_id,
             "name": name,
             "email": f"{user_id}@example.com",
-            "cognito": [{"sub": f"sub-{u}", "username": u} for u in usernames],
+            # Each identity is one person's (users' cognito.sub_1).
+            "cognito": [{"sub": f"sub-{u}-{user_id}", "username": u} for u in usernames],
             "createdAt": at,
             "updatedAt": at,
             "__v": 0,
@@ -774,6 +775,20 @@ def test_retiring_a_doorbells_identity() -> None:
         retired = asyncio.run(IotIdentities(client, pause=0).retire_all("porch-1"))
 
     assert retired == 1
+    stub.assert_no_pending_responses()
+
+
+def test_a_re_mint_retires_every_certificate_and_keeps_the_thing() -> None:
+    client, stub = _iot()
+    stub.add_response("list_thing_principals", {"principals": [CERT]}, {"thingName": "porch-1"})
+    stub.add_response("update_certificate", {}, {"certificateId": CERT_ID, "newStatus": "INACTIVE"})
+    stub.add_response("detach_thing_principal", {}, {"thingName": "porch-1", "principal": CERT})
+    stub.add_response("list_attached_policies", {"policies": []}, {"target": CERT})
+    stub.add_response("delete_certificate", {}, {"certificateId": CERT_ID})
+
+    # The stub refuses any call not queued: a delete_thing would fail this.
+    with stub:
+        assert asyncio.run(IotIdentities(client, pause=0).retire_all("porch-1", keep_thing=True)) == 1
     stub.assert_no_pending_responses()
 
 
