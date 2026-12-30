@@ -13,14 +13,18 @@ it loads the page or reconnects, as when a server restarts. A lease that
 can't be asked for is granted, because the only jobs behind one are those
 that are harmless to run twice (the hourly clean-up); the lease saves the
 work, it doesn't make it safe.
+
+What the copies keep there between them (the live calls, the turns) is
+state.py's, and isn't best-effort.
 """
 
 import asyncio
 import json
 import logging
 import math
+import re
 import secrets
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Protocol, cast
@@ -40,11 +44,17 @@ log = logging.getLogger(__name__)
 
 NEWS_CHANNEL = "porchlight:browsers"
 """Where live news is published, as `{"doorbell": "<id>", "frame": {...}}`.
-Node listens here while it holds the sockets (src/signaling/news.js)."""
+Every copy listens, and passes it to its screens (the screens package); so
+does Node, until it stops, for the screens still on it (src/signaling/news.js)."""
 
 ORDERS_CHANNEL = "porchlight:orders"
-"""Where orders are published, as `{"order": "<name>", ...}`. Node carries
-them out while it holds the sockets and the live calls (src/signaling/orders.js)."""
+"""Where orders are published, as `{"order": "<name>", ...}`. Every copy
+carries out those for its screens, as Node does for its own until it stops
+(src/signaling/orders.js)."""
+
+MAX_MESSAGE_BYTES = 64 * 1024
+"""The largest news or order a listener takes, as Node's: the largest real
+one, an event with its visitor's name, is a few kilobytes."""
 
 LEASE_PREFIX = "porchlight:lease:"
 
@@ -52,7 +62,7 @@ TIMEOUT_SECONDS = 2.0
 """The longest a request waits on Redis. It answers in about a millisecond;
 anything slower is a fault, and the request goes on without it."""
 
-_FAILURES = (RedisError, RedisClusterException, OSError, TimeoutError)
+FAILURES = (RedisError, RedisClusterException, OSError, TimeoutError)
 """What a call to Redis raises when it can't be reached or answer. Anything
 else is a bug here, and is left to fail loudly."""
 
@@ -141,9 +151,10 @@ def connect(url: str, *, iam_cache: str | None = None, region: str | None = None
 
 class News(Protocol):
     """Live news for everyone with a doorbell open: the Observer pattern
-    (GoF) across processes. A module says what happened; whoever holds those
-    browsers' sockets (Node, while the backend is rewritten) passes it on.
-    The modules see this call, not Redis, so the tests listen in memory."""
+    (GoF) across processes. A module says what happened; whichever copy
+    holds those browsers' sockets passes it on (and Node, for its own, until
+    it stops). The modules see this call, not Redis, so the tests listen in
+    memory."""
 
     async def tell(self, doorbell: ObjectId, frame: Mapping[str, object]) -> None:
         """Passes `frame` to every browser socket open on `doorbell`. Never raises."""
@@ -161,15 +172,18 @@ class RedisNews:
                 # Sharded pub/sub: what ElastiCache Serverless runs inside, and
                 # what spreads across a cluster's shards as it grows.
                 await self._redis.spublish(NEWS_CHANNEL, message)
-        except _FAILURES as error:
+        except FAILURES as error:
             log.warning("Live news for %s not published (%s): %s", doorbell, frame.get("type"), error)
 
 
-class NoNews:
-    """Without Redis: nobody would hear it."""
+class LocalNews:
+    """Without Redis: one copy, whose screens are told at once (the Hub)."""
+
+    def __init__(self, hub: Hub) -> None:
+        self._hub = hub
 
     async def tell(self, doorbell: ObjectId, frame: Mapping[str, object]) -> None:
-        return None
+        await self._hub.news(str(doorbell), dict(frame))
 
 
 @dataclass(frozen=True)
@@ -232,9 +246,11 @@ class CallStatus:
 
 
 type Order = EndMember | EndUser | ForgetDoorbell | DoorbellPresence | LinkReading | CallStatus
-"""What only the holder of the sockets and live calls can do, asked of it.
-Each is a Command (GoF): a name and its fields, carried to whoever holds
-them. Node, until the browsers' socket moves (Live view)."""
+"""What only the holder of a screen can do, asked of it. Each is a Command
+(GoF): a name and its fields, carried to every copy. The first three are
+carried out by the copies (the screens package) and by Node; the last three
+by Node alone, for its screens and calls until it stops (module 8): the
+copies keep those in Redis themselves (module 9)."""
 
 
 def order_message(order: Order) -> dict[str, object]:
@@ -279,15 +295,124 @@ class RedisOrders:
         try:
             async with asyncio.timeout(TIMEOUT_SECONDS):
                 await self._redis.spublish(ORDERS_CHANNEL, json.dumps(message, separators=(",", ":")))
-        except _FAILURES as error:
+        except FAILURES as error:
             log.warning("Order %s not published: %s", message["order"], error)
 
 
-class NoOrders:
-    """Without Redis: nobody holds a socket to close."""
+class LocalOrders:
+    """Without Redis: one copy, which carries them out at once (the Hub)."""
+
+    def __init__(self, hub: Hub) -> None:
+        self._hub = hub
 
     async def give(self, order: Order) -> None:
+        await self._hub.order(order)
+
+
+_ID = re.compile(r"[0-9a-f]{24}")
+MAX_REASON_BYTES = 123
+"""The longest reason a WebSocket close frame can carry."""
+_NO_REASON = object()
+
+
+def _id(value: object) -> ObjectId | None:
+    return ObjectId(value) if isinstance(value, str) and _ID.fullmatch(value) else None
+
+
+def read_news(message: str | bytes) -> tuple[str, dict[str, object]] | None:
+    """The doorbell and the frame in a message on the news channel, or None
+    for one that isn't news (logged), as Node's news.js reads it."""
+    if len(message) > MAX_MESSAGE_BYTES:
+        log.warning("Live news: a message over 64 KiB, dropped")
         return None
+    try:
+        news = json.loads(message)
+    except ValueError:
+        log.warning("Live news: a message that is not JSON, dropped")
+        return None
+    body = cast(dict[str, object], news) if isinstance(news, dict) else {}
+    doorbell, frame = body.get("doorbell"), body.get("frame")
+    shown = cast(dict[str, object], frame) if isinstance(frame, dict) else None
+    if not isinstance(doorbell, str) or shown is None or not isinstance(shown.get("type"), str):
+        log.warning("Live news: a message without a doorbell and a frame, dropped")
+        return None
+    return doorbell, shown
+
+
+def read_order(message: str | bytes) -> Order | None:
+    """The order in a message on the orders channel, checked as Node's
+    orders.js checks it, or None (logged). Only the orders the copies carry
+    out: the three for Node alone are left to it, without a word."""
+    if len(message) > MAX_MESSAGE_BYTES:
+        log.warning("Orders: a message over 64 KiB, dropped")
+        return None
+    try:
+        given = json.loads(message)
+    except ValueError:
+        log.warning("Orders: not JSON, dropped")
+        return None
+    if not isinstance(given, dict):
+        log.warning("Orders: not an object, dropped")
+        return None
+    fields = cast(dict[str, object], given)
+    name = fields.get("order")
+    if name in NODES_ORDERS:
+        return None
+    doorbell, user = _id(fields.get("doorbell")), _id(fields.get("user"))
+    match name:
+        case "end-member" if doorbell is not None and user is not None:
+            return EndMember(doorbell=doorbell, user=user)
+        case "end-user" if user is not None:
+            # Left out is no reason; null is not one, as Node reads it.
+            reason = fields.get("reason", _NO_REASON)
+            if reason is _NO_REASON:
+                return EndUser(user=user)
+            if isinstance(reason, str) and reason and len(reason.encode()) <= MAX_REASON_BYTES:
+                return EndUser(user=user, reason=reason)
+        case "forget-doorbell" if doorbell is not None:
+            return ForgetDoorbell(doorbell=doorbell)
+        case _:
+            pass
+    log.warning("Orders: %r that is not one, dropped", name if isinstance(name, str) else type(name).__name__)
+    return None
+
+
+NODES_ORDERS = frozenset({"doorbell-presence", "link", "call-status"})
+"""For Node's screens and calls (module 8), which the copies keep in Redis themselves."""
+
+
+type NewsListener = Callable[[str, dict[str, object]], Awaitable[None]]
+type OrderListener = Callable[[Order], Awaitable[None]]
+
+
+class Hub:
+    """Where news and orders reach this copy's screens: the Observer (GoF)
+    inside one process. The screens package listens here. They arrive from
+    Redis (its listener), or, with one copy and no Redis, straight from the
+    module that tells (LocalNews, LocalOrders). A listener that fails is
+    logged and the others still hear it."""
+
+    def __init__(self) -> None:
+        self._news: list[NewsListener] = []
+        self._orders: list[OrderListener] = []
+
+    def listen(self, *, news: NewsListener, orders: OrderListener) -> None:
+        self._news.append(news)
+        self._orders.append(orders)
+
+    async def news(self, doorbell: str, frame: dict[str, object]) -> None:
+        for listener in self._news:
+            try:
+                await listener(doorbell, frame)
+            except Exception:  # a bug in one listener mustn't stop the rest
+                log.exception("Live news for %s failed", doorbell)
+
+    async def order(self, order: Order) -> None:
+        for listener in self._orders:
+            try:
+                await listener(order)
+            except Exception:  # as above
+                log.exception("Order %s failed", type(order).__name__)
 
 
 class Leases:
@@ -309,7 +434,7 @@ class Leases:
                 taken = await self._redis.set(
                     f"{LEASE_PREFIX}{name}", self._holder, nx=True, px=int(lasting.total_seconds() * 1000)
                 )
-        except _FAILURES as error:
+        except FAILURES as error:
             log.warning("Could not ask Redis for the %s lease, so doing it anyway: %s", name, error)
             return True
         return bool(taken)

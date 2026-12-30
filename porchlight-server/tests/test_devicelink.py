@@ -785,6 +785,63 @@ def test_the_signal_goes_to_node_and_a_reading_that_isnt_one_goes_nowhere(
     ]
 
 
+def test_the_signal_is_kept_for_screens_that_open_and_told_to_those_open_now_every_five_seconds_at_most(
+    app: TestClient, db: Database[dict[str, Any]], parts: Parts, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    porch = a_porch(db)
+    moment = [1000.0]
+    monkeypatch.setattr("porchlight.doorbells._presence.clock", lambda: moment[0])
+
+    handle(app, up(porch.device_id, "link", {"rssi": -61.5, "ssid": "Home"}))
+    moment[0] += 4.9
+    handle(app, up(porch.device_id, "link", {"rssi": -70, "ssid": "Home"}))
+    moment[0] += 0.1
+    handle(app, up(porch.device_id, "link", {"rssi": None}))
+
+    assert parts.news.frames("link") == [
+        {"type": "link", "rssi": -61, "ssid": "Home"},
+        {"type": "link", "rssi": None, "ssid": None},
+    ]
+    assert len(parts.orders.given) == 3, "Node hears every one, and throttles its own"
+    assert call(app, lambda: doorbells.link_of(r_of(app), porch.id)) == (None, None)
+    moment[0] += 5
+    handle(app, up(porch.device_id, "link", {"rssi": -52, "ssid": "Home"}))
+    assert call(app, lambda: doorbells.link_of(r_of(app), porch.id)) == (-52, "Home")
+
+
+def test_a_connection_changing_is_told_to_the_screens_and_drops_the_old_signal(
+    app: TestClient, db: Database[dict[str, Any]], parts: Parts
+) -> None:
+    porch = a_porch(db, connected=False)
+    at = now() - timedelta(seconds=30)
+    handle(app, up(porch.device_id, "link", {"rssi": -61, "ssid": "Home"}))
+
+    handle(app, presence(porch.device_id, True, version=3, at=at))
+
+    assert parts.news.frames("presence") == [{"type": "presence", "connected": True}]
+    assert call(app, lambda: doorbells.link_of(r_of(app), porch.id)) == (None, None)
+    # Said again, nothing changed: nothing to tell.
+    handle(app, presence(porch.device_id, True, version=4, at=at + timedelta(seconds=1)))
+    assert len(parts.news.frames("presence")) == 1
+
+
+def test_a_doorbell_going_away_takes_the_talk_turn_with_it(
+    app: TestClient, db: Database[dict[str, Any]], parts: Parts
+) -> None:
+    porch = a_porch(
+        db, connected=True, presence={"via": "iot", "version": 1, "at": now() - timedelta(minutes=5)}
+    )
+    r = r_of(app)
+    turn = {"user_id": str(ObjectId()), "identity": "viewer-" + "a" * 18, "since": 1.0, "until": 4e9}
+    call(app, lambda: r.state.write(f"talk:{porch.id}", json.dumps(turn), lasting=timedelta(minutes=1)))
+
+    handle(app, presence(porch.device_id, False, version=2, at=now() - timedelta(seconds=30)))
+
+    assert parts.news.frames("presence") == [{"type": "presence", "connected": False}]
+    assert parts.news.frames("talk-floor") == [{"type": "talk-floor", "userId": None}]
+    assert call(app, lambda: r.state.read(f"talk:{porch.id}")) is None
+
+
 def test_the_calls_state_goes_to_node(app: TestClient, db: Database[dict[str, Any]], parts: Parts) -> None:
     porch = a_porch(db)
 

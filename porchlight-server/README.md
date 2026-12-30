@@ -8,10 +8,10 @@ each route to whichever server owns it. The doorbell doesn't change.
 
 | Project | What it is |
 | --- | --- |
-| this folder | the server: one codebase and one image, which runs as the **api** (HTTP, and in time the browsers' socket) or the **worker** (the doorbells' inbox and the update round) |
+| this folder | the server: one codebase and one image, which runs as the **api** (HTTP, and the browsers' socket) or the **worker** (the doorbells' inbox and the update round) |
 | [`contract-tests`](contract-tests/README.md) | black-box tests of the API, run against Node alone or against both servers behind a router, as production will be during the move |
 
-Eight modules have moved, or are moving:
+Nine modules have moved, or are moving:
 
 - **Notifications** (`/api/push/*`): the browsers' push subscriptions and
   the test notification.
@@ -24,7 +24,7 @@ Eight modules have moved, or are moving:
   list, saving, playback links, and the doorbell's clip upload, with the
   alert pushed to whoever wants it and the hourly clean-up of what nobody
   saved. The alerts that arrive through IoT Core came with the doorbell's
-  messages; recordings from the live view are still Node's.
+  messages; recordings from the live view moved with the live view (below).
 - **Faces** (`/api/devices/{id}/faces...`): the people a doorbell knows,
   their names and photos. Each change raises the doorbell's faces revision,
   tells the screens, and sends the new list to the doorbell through IoT
@@ -53,9 +53,10 @@ Eight modules have moved, or are moving:
   it, its certificates and thing at IoT Core, its live video channel and
   stream); removing someone, or leaving; who you are and your name;
   signing out everywhere; and deleting the account, with the doorbells you
-  own. Node still holds the browsers' and doorbells' sockets, so this
-  server asks it over Redis to close the ones that should go. The work
-  that crosses modules is the `removals` package's.
+  own. The screens that should go are closed by an order over Redis,
+  which every copy of this server carries out for its own, and Node for
+  its own until it stops. The work that crosses modules is the `removals`
+  package's.
 - **The doorbell's messages, the update round and the doorbell's own
   calls** (the worker; `GET /api/devices/{id}/self`,
   `POST /api/devices/{id}/iot-certificate`): what the doorbells say through
@@ -68,12 +69,27 @@ Eight modules have moved, or are moving:
   doorbell's time zone, by whichever copy holds the round's lease. And the
   doorbell's own two calls: what it is, and a certificate for its own key,
   at most one every ten minutes, with its live video channel and stream
-  made after the answer when it has none. Node still holds the sockets, so
-  it is asked over Redis to pass on a doorbell's presence, its Wi-Fi
-  signal and the live view's call status. Node reads the inbox too until
+  made after the answer when it has none. A doorbell's presence, its Wi-Fi
+  signal and the live view's call status are kept and told to this
+  server's screens, and passed to Node over Redis for its own screens
+  until it stops. Node reads the inbox too until
   its `INBOX_READER` says `python`; with both reading, each message is
   handled once, by either. The work that crosses modules is the
   `devicelink` package's.
+- **The screens and the live view** (`/signal`,
+  `/api/devices/{id}/live`, `/talk`, `/record`, `/recordings...`): the
+  browsers' socket, which carries the news out and a viewer's `watching`
+  and `leave` in; the way in to a doorbell's call through KVS (a viewer's
+  signed URL and TURN servers, and joining it to the doorbell's storage
+  session once its socket is open and the doorbell is live); the talk turn
+  (last press wins) and the recording turn (first press holds); and the
+  recordings made in the browser from the live view. Every copy holds its
+  own screens and hears all the news and orders on Redis; what lasts as
+  long as a connection (each doorbell's call and who is watching, the two
+  turns, the last Wi-Fi reading, who has a doorbell open) is kept in Redis,
+  where every copy sees it, and the timers of all of it are run once a
+  second by whichever copy holds the sweep's lease. The work that crosses
+  modules is the `screens` package's.
 
 Under them is what every module will share:
 
@@ -81,12 +97,14 @@ Under them is what every module will share:
 - the database, the same MongoDB/DocumentDB as Node's, with documents
   shaped like Node's;
 - rate limits, kept in that database so that every copy counts together;
-- Redis, for live news to the browsers (Node holds their sockets and passes
-  the news on, from `porchlight:browsers`), for orders to Node (from
-  `porchlight:orders`: close a member's or a person's screens, forget a
-  deleted doorbell's link, and pass on a doorbell's presence, signal and
-  call status) and for leases, so that one copy does a job meant to be
-  done once. In AWS it signs in with the task role,
+- Redis, for live news to the browsers (`porchlight:browsers`, heard by
+  every copy and by Node, each passing it to the screens it holds), for
+  orders (`porchlight:orders`: close a member's or a person's screens,
+  forget a deleted doorbell's call and link, and, for Node's screens until
+  it stops, a doorbell's presence, signal and call status), for what lasts
+  as long as a connection (`shared/state.py`: values with a lifetime, a
+  lock per doorbell, the due list and the marks) and for leases, so that
+  one copy does a job meant to be done once. In AWS it signs in with the task role,
   as the database does: each connection shows a pass it signs itself, good
   for 15 minutes, so no password exists;
 - work after the answer (an alert's pushes) and work on a timer (the hourly
@@ -274,8 +292,12 @@ Events' routes with `events_to_python_percent`, Faces' with
 `faces_to_python_percent`, the doorbell commands' with
 `commands_to_python_percent`, Doorbells' with
 `doorbells_to_python_percent`, deleting, removing and the account with
-`accounts_to_python_percent`, and the doorbell's own calls with
-`hardware_to_python_percent`. Doorbells' rules are regular expressions,
+`accounts_to_python_percent`, the doorbell's own calls with
+`hardware_to_python_percent`, and the screens and the live view with
+`screens_to_python_percent`. That one is 0 or 100 and nothing between:
+each server keeps its own calls and turns, so a split would show two. The
+ALB keeps an open socket where it opened, so after a switch Node is
+restarted and the app's screens reconnect to the new owner. Doorbells' rules are regular expressions,
 since `/api/devices/*` would also take the doorbell's own calls and the
 live view. A doorbell's own path goes to Python for GET and
 PATCH by Doorbells' rule, and for DELETE by module 7's.
@@ -294,17 +316,22 @@ PATCH by Doorbells' rule, and for DELETE by module 7's.
   uploads to and read `releases/`, and read, write and delete `pending/`,
   `clips/` and `faces/`, and nothing else in it. In IoT Core it may publish
   only to a doorbell's down topics for the commands that have moved:
-  `faces-sync`, `update`, `wifi-scan`, `wifi-join` and `removed`. It may
+  `faces-sync`, `update`, `wifi-scan`, `wifi-join`, `removed`,
+  `viewer-requested` and `call-end`. It may
   sign a doorbell's certificate from the doorbell's own request, make its
   thing and attach the two (with the doorbell policy, `IOT_DEVICE_POLICY`,
   and no other), and retire certificates and delete the thing. In KVS it
-  may make and delete `porchlight-*` channels and streams, and at Cognito
+  may make and delete `porchlight-*` channels and streams, sign a viewer in
+  to one (`ConnectAsViewer`, with its TURN servers) and join the viewer to
+  its storage session, but never be a doorbell (no `ConnectAsMaster`, no
+  `PutMedia`); and at Cognito
   sign a person out everywhere or delete them. The worker's role,
-  `porchlight-worker-task`, is its own: it may read the inbox and publish
-  `event-ack`, `faces-sync` and `update`, and nothing else; its links are
-  signed with the storage key, so it needs nothing in the bucket. Its
-  settings are the database, the VAPID pair, the storage key and the
-  inbox's address.
+  `porchlight-worker-task`, is its own: it may read the inbox, publish
+  `event-ack`, `faces-sync`, `update` and `viewer-requested`, and join a
+  viewer to a doorbell's call when the doorbell says it is live, and
+  nothing else; its links are signed with the storage key, so it needs
+  nothing in the bucket. Its settings are the database, the VAPID pair,
+  the storage key, the inbox's address and live video's two settings.
 - **Logs** go to the `/porchlight/prod` log group, streams `server/...`
   (the api, one JSON line per request with its request id) and
   `worker/...`. The ALB's trace id is

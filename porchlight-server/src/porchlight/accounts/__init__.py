@@ -22,7 +22,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from porchlight.accounts._cognito_admin import CognitoAdmin, cognito_admin
 from porchlight.accounts._me_routes import router
 from porchlight.accounts._people import Contact, People
-from porchlight.accounts._signin import Caller, SignedIn, current_user
+from porchlight.accounts._signin import Caller, SignedIn, current_user, signed_in
 from porchlight.shared.resources import Document
 
 
@@ -72,5 +72,6 @@ __all__ = [
     "name_of",
     "router",
     "sign_out_everywhere",
+    "signed_in",
     "still_here",
 ]

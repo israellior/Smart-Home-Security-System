@@ -242,7 +242,7 @@ async def upload_grant(
     size_given = _fields(body).get("bytes", MISSING)
     size: int | None = None
     if size_given is not MISSING:
-        size = _whole_number(size_given)
+        size = whole_number(size_given)
         if size is None or size <= 0:
             raise HTTPException(status_code=400, detail=BAD_SIZE)
         if size > MAX_CLIP_BYTES:
@@ -311,7 +311,7 @@ async def confirm_upload(
     stored_fields: Document = {"status": "stored", "bytes": actual, "confirmedAt": now()}
     duration = fields.get("durationMs", MISSING)
     if isinstance(duration, int | float) and not isinstance(duration, bool):
-        stored_fields["durationMs"] = _js_stored_number(duration)
+        stored_fields["durationMs"] = js_stored_number(duration)
     partial = fields.get("partial", MISSING)
     if partial is not MISSING:
         stored_fields["partial"] = js_truthy(partial)
@@ -333,7 +333,7 @@ async def confirm_upload(
     )
 
 
-def _whole_number(value: object) -> int | None:
+def whole_number(value: object) -> int | None:
     """A JSON number that is whole, as Number.isInteger sees it: 1000.0 is
     1000, and true is not a number."""
     if isinstance(value, bool):
@@ -345,6 +345,6 @@ def _whole_number(value: object) -> int | None:
     return None
 
 
-def _js_stored_number(value: float) -> int | float:
+def js_stored_number(value: float) -> int | float:
     """As Node's driver stores a number: a whole one as an integer."""
     return int(value) if isinstance(value, float) and value.is_integer() and abs(value) < 2**53 else value

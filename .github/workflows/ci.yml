@@ -84,8 +84,10 @@ jobs:
       UV_LOCKED: "1"
       PORCHLIGHT_TEST_MONGODB_URI: mongodb://127.0.0.1:27017
       # On the laptop a missing database skips those tests; here it fails
-      # them, so they can't silently stop running.
+      # them, so they can't silently stop running. The same for Redis.
       PORCHLIGHT_TEST_REQUIRE_MONGODB: "1"
+      PORCHLIGHT_TEST_REDIS_URL: redis://127.0.0.1:26379
+      PORCHLIGHT_TEST_REQUIRE_REDIS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -112,6 +114,22 @@ jobs:
       # The module boundaries (pyproject.toml, [tool.importlinter]).
       - name: Import rules
         run: uv run lint-imports
+
+      # The tests that need Redis (the live calls' lock, the screens' marks,
+      # two copies sharing news) use this one: a one-node cluster with the
+      # servers' users and the access AWS gives them, as the bench's
+      # (contract-tests/bench/compose.yaml) and as ElastiCache Serverless
+      # is a cluster. A step, not a service: a service can't be given a
+      # command.
+      - name: Start Redis
+        run: |
+          docker run -d --name redis -p 127.0.0.1:26379:26379 --tmpfs /data valkey/valkey:9.2.2-alpine             valkey-server --port 26379 --cluster-enabled yes --cluster-announce-ip 127.0.0.1 --save "" --appendonly no
+          timeout 30 sh -c 'until docker exec redis valkey-cli -p 26379 ping >/dev/null 2>&1; do sleep 0.2; done'
+          docker exec redis valkey-cli -p 26379 cluster addslotsrange 0 16383
+          for user in porchlight-server porchlight-api; do
+            docker exec redis valkey-cli -p 26379 acl setuser "$user" on nopass '~porchlight:*' '&porchlight:*' +@all -@dangerous
+          done
+          timeout 30 sh -c 'until docker exec redis valkey-cli -p 26379 cluster info | grep -q cluster_state:ok; do sleep 0.2; done'
 
       - name: Unit tests
         run: uv run pytest

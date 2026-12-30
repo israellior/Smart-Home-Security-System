@@ -23,6 +23,7 @@ from pymongo.database import Database
 from porchlight.accounts import Caller, current_user
 from porchlight.api import create_app
 from porchlight.events._bucket import GRANT, PLAYBACK, Grant, Link, clip_key, pending_key
+from porchlight.liveview._video import Grant as ViewerGrant
 from porchlight.shared.doorbell_link import OFFLINE, SENT, Delivery, in_parts, rule_for
 from porchlight.shared.redis import News, Order, order_message
 from porchlight.shared.resources import Resources
@@ -300,3 +301,56 @@ def settle(client: TestClient) -> None:
     portal = client.portal
     assert portal is not None, "the api isn't running: use it in a with block"
     portal.call(resources_of(client).background.idle)
+
+
+VIDEO_ACCOUNT = "123456789012"
+"""AWS's own example account, for the ARNs the KVS stand-in answers with."""
+
+VIDEO = {"video_credentials_endpoint": "credentials.iot.example", "video_role_alias": "porchlight-test-video"}
+"""Settings with live video through KVS set up."""
+
+
+def channel_of(device_id: str) -> str:
+    return f"arn:aws:kinesisvideo:eu-west-1:{VIDEO_ACCOUNT}:channel/porchlight-{device_id}/1700000000000"
+
+
+@dataclass
+class StandInVideo:
+    """KVS, as far as live view reaches it, recorded."""
+
+    ensured: list[str] = field(default_factory=list[str])
+    granted: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    joined: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    failing_ensure: Exception | None = None
+    failing_grant: Exception | None = None
+    failing_join: Exception | None = None
+
+    async def ensure(self, device_id: str) -> dict[str, str]:
+        if self.failing_ensure is not None:
+            raise self.failing_ensure
+        self.ensured.append(device_id)
+        return {
+            "channelArn": channel_of(device_id),
+            "streamArn": f"arn:aws:kinesisvideo:eu-west-1:{VIDEO_ACCOUNT}:stream/porchlight-{device_id}/1",
+        }
+
+    async def delete(self, device_id: str) -> None:
+        return None
+
+    async def grant(self, channel_arn: str, client_id: str) -> ViewerGrant:
+        if self.failing_grant is not None:
+            raise self.failing_grant
+        self.granted.append((channel_arn, client_id))
+        return ViewerGrant(
+            url=f"wss://v-1.kinesisvideo.eu-west-1.amazonaws.com/?X-Amz-ClientId={client_id}",
+            ice_servers=[
+                {"urls": "stun:stun.kinesisvideo.eu-west-1.amazonaws.com:443"},
+                {"urls": ["turn:1.2.3.4:443?transport=udp"], "username": "u", "credential": "c"},
+            ],
+            expires_at=datetime(2026, 12, 29, 12, 2, tzinfo=UTC),
+        )
+
+    async def join(self, channel_arn: str, client_id: str) -> None:
+        if self.failing_join is not None:
+            raise self.failing_join
+        self.joined.append((channel_arn, client_id))

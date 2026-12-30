@@ -48,20 +48,29 @@ async def current_user(
     scheme, _, token = (authorization or "").partition(" ")
     if scheme != "Bearer" or not token:
         raise HTTPException(status_code=401, detail=MISSING)
+    caller = await signed_in(r, token)
+    if caller is None:
+        raise HTTPException(status_code=401, detail=INVALID)
+    return caller
 
-    # Without Cognito configured, nothing is accepted at all.
+
+async def signed_in(r: Resources, token: str) -> Caller | None:
+    """Whose access token this is, or None when it isn't one this server
+    accepts: refused, of someone who signed out everywhere since, or with
+    Cognito not configured. For the browsers' socket, whose hello carries
+    the token (Node's verifyUserToken). Raises when the failure is the
+    server's (the database, Cognito's keys), never as a refusal."""
     tokens, cognito = r.per_app(_access_tokens), r.per_app(_cognito_users)
     if tokens is None or cognito is None:
-        raise HTTPException(status_code=401, detail=INVALID)
-
+        return None
     access = await tokens.verify(token)
     if access is None:
-        raise HTTPException(status_code=401, detail=INVALID)
+        return None
     person = await identify(access, token, People(r.db), cognito)
     if person is None:
-        raise HTTPException(status_code=401, detail=INVALID)
+        return None
     if person.signed_out_at and access.auth_time < person.signed_out_at:
-        raise HTTPException(status_code=401, detail=INVALID)
+        return None
     return Caller(user_id=person.id, auth_time=access.auth_time)
 
 

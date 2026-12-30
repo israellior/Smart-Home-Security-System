@@ -16,6 +16,7 @@ dependencies = [
     "tzdata>=2026.6",
     "uvicorn>=0.58.0",
     "uvloop>=0.24.0 ; sys_platform != 'win32'",
+    "websockets>=17.4",
 ]
 
 [project.scripts]
@@ -59,9 +60,10 @@ containers = ["porchlight"]
 layers = [
     "__main__",
     "api | worker",
-    # Above the modules: what reaches into several of them at once (removals,
-    # and the doorbells' link: its inbox reader and certificate route).
-    "removals | devicelink",
+    # Above the modules: what reaches into several of them at once (removals;
+    # the doorbells' link: its inbox reader and certificate route; and the
+    # browsers' socket).
+    "removals | devicelink | screens",
     "accounts : doorbells : events : liveview : notifications : updates",
     "shared",
 ]
@@ -84,5 +86,5 @@ dev = [
     "pyright>=1.1.414",
     "pytest>=9.2.0",
     "ruff>=0.17.8",
-    "types-boto3[cognito-idp,iot,iot-data,kinesisvideo,s3,sqs]>=1.44.23",
+    "types-boto3[cognito-idp,iot,iot-data,kinesis-video-signaling,kinesis-video-webrtc-storage,kinesisvideo,s3,sqs]>=1.44.23",
 ]

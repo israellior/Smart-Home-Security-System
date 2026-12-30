@@ -74,6 +74,22 @@ resource "aws_iam_role_policy" "doorbell_video" {
         Action   = ["kinesisvideo:DescribeStream", "kinesisvideo:GetDataEndpoint", "kinesisvideo:PutMedia"]
         Resource = "${local.kvs_arn}:stream/porchlight-$${credentials-iot:ThingName}/*"
       },
+      {
+        # The all-day stream, `porchlight-<thing>.watch` (step 3 of
+        # docs/ai-platform-plan.md): the doorbell's video, all day, kept 7
+        # days, for the looking in AWS. The doorbell makes it on first start
+        # (kvssink describes it, and creates it when it is missing), so the
+        # server is not involved. The dot cannot be in a device id
+        # ([a-z0-9][a-z0-9-]{1,31}), so no thing's call stream above can be
+        # another's watch stream, or the other way round.
+        Sid    = "OwnWatchStream"
+        Effect = "Allow"
+        Action = [
+          "kinesisvideo:CreateStream", "kinesisvideo:DescribeStream",
+          "kinesisvideo:GetDataEndpoint", "kinesisvideo:PutMedia",
+        ]
+        Resource = "${local.kvs_arn}:stream/porchlight-$${credentials-iot:ThingName}.watch/*"
+      },
     ]
   })
 }

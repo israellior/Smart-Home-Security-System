@@ -198,6 +198,22 @@ variable "hardware_to_python_percent" {
   }
 }
 
+variable "screens_to_python_percent" {
+  description = "The share of the screens' socket (/signal) and the live view's routes (/live, /talk, /record, /recordings; 0 or 100) the load balancer sends to the Python server; the rest go to Node."
+  type        = number
+  # Step 4, module 9: 0 while the Python server is tried through the test
+  # header, then 100. Not a split: a doorbell's live call and its turns are
+  # kept by whichever server has its screens, and Node and Python don't
+  # share theirs. 0 and a Node restart is the way back while Node still has
+  # the routes (server.tf, screens_routes).
+  default = 0
+
+  validation {
+    condition     = contains([0, 100], var.screens_to_python_percent)
+    error_message = "0 or 100: Node and Python each keep their own calls and turns, so a split would show two."
+  }
+}
+
 variable "worker_copies" {
   description = "How many copies of the Python worker run (0-2): it reads the doorbells' messages and runs the update round."
   type        = number

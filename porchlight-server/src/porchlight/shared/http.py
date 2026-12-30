@@ -29,6 +29,7 @@ from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from porchlight.shared.logs import RequestLog
+from porchlight.shared.state import StateUnavailable
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +48,10 @@ UNEXPECTED = "Something went wrong on the server"
 
 TOO_LARGE = "That request is too large"
 
+BUSY = "The server is busy. Try again in a moment."
+"""What the copies keep between them (state.py) couldn't be reached: a
+moment's trouble, said as one, not a 500."""
+
 
 def install(
     app: FastAPI, *, client_origin: str, max_body_bytes: int, larger_bodies: Mapping[str, int] | None = None
@@ -56,6 +61,7 @@ def install(
     whole, a slash at the end allowed) to its own limit."""
     app.add_exception_handler(HTTPException, _http_error)
     app.add_exception_handler(RequestValidationError, _invalid_request)
+    app.add_exception_handler(StateUnavailable, _busy)
 
     # The last middleware added runs first. So a request passes through the
     # log, CORS, the security headers, the 500 catcher, the body limit and
@@ -83,6 +89,11 @@ async def _http_error(request: Request, exc: Exception) -> JSONResponse:
     """Every HTTPException, the router's 404 and 405 among them, as {"error": detail}."""
     error = cast(HTTPException, exc)
     return JSONResponse({"error": error.detail}, status_code=error.status_code, headers=error.headers)
+
+
+async def _busy(request: Request, exc: Exception) -> JSONResponse:
+    log.warning("%s %s: %s", request.method, request.url.path, exc)
+    return JSONResponse({"error": BUSY}, status_code=503)
 
 
 async def _invalid_request(request: Request, exc: Exception) -> JSONResponse:

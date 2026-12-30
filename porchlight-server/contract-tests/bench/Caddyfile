@@ -11,6 +11,16 @@
 	persist_config off
 }
 
+# The Python server, kept as the ALB keeps its targets: an idle connection
+# for 60 s (loadbalancer.tf's idle_timeout), under the server's own 65 s.
+(python) {
+	reverse_proxy host.docker.internal:8000 {
+		transport http {
+			keepalive 60s
+		}
+	}
+}
+
 :4500 {
 	# The ALB adds neither header to what it forwards; Caddy would.
 	header {
@@ -20,25 +30,25 @@
 
 	# Notifications: the Python server.
 	handle /api/push/* {
-		reverse_proxy host.docker.internal:8000
+		import python
 	}
 
 	# Updates' catalogue (releases): the Python server. A doorbell's update
 	# (/api/devices/:id/update) stays with Node.
 	@releases path /api/releases /api/releases/*
 	handle @releases {
-		reverse_proxy host.docker.internal:8000
+		import python
 	}
 
 	# Events: the Python server. The Activity list, saving and playback
 	# under a doorbell, and the doorbell's clip upload. Its recordings
-	# (/record, /recordings) stay with Node, with Live view.
+	# (/recordings) are with Live view, below.
 	@events path_regexp ^/api/devices/[^/]+/events(/.*)?$
 	handle @events {
-		reverse_proxy host.docker.internal:8000
+		import python
 	}
 	handle /api/clips/* {
-		reverse_proxy host.docker.internal:8000
+		import python
 	}
 
 	# The faces a doorbell knows (Doorbells, module 4): the Python server.
@@ -47,7 +57,7 @@
 	# which the Python worker reads (module 8).
 	@faces path_regexp ^/api/devices/[^/]+/faces(/.*)?$
 	handle @faces {
-		reverse_proxy host.docker.internal:8000
+		import python
 	}
 
 	# Asking the doorbell to do something (module 5): the Python server.
@@ -56,24 +66,24 @@
 	# through the inbox, which the Python worker reads (module 8).
 	@commands path_regexp ^/api/devices/[^/]+/(update|wifi)(/.*)?$
 	handle @commands {
-		reverse_proxy host.docker.internal:8000
+		import python
 	}
 
 	# The app's main screen (Doorbells, module 6): the Python server. The
 	# list, adding, claiming, joining, a doorbell's details and settings, a
 	# person's notification settings and seen mark, the share code and the
 	# members list. A doorbell's own path takes GET and PATCH here; DELETE
-	# is module 7's, below. The live view stays with Node.
+	# is module 7's, below.
 	@doorbells path_regexp ^/api/devices(/?|/(claim|join)/?|/[^/]+/(preferences|seen|share-code|members)/?)$
 	handle @doorbells {
-		reverse_proxy host.docker.internal:8000
+		import python
 	}
 	@doorbell {
 		path_regexp ^/api/devices/[^/]+/?$
 		method GET PATCH
 	}
 	handle @doorbell {
-		reverse_proxy host.docker.internal:8000
+		import python
 	}
 
 	# The doorbell's own calls (module 8): its /self and its IoT Core
@@ -81,7 +91,7 @@
 	# inbox is read by the Python worker (node.env's INBOX_READER).
 	@hardware path_regexp ^/api/devices/[^/]+/(self|iot-certificate)/?$
 	handle @hardware {
-		reverse_proxy host.docker.internal:8000
+		import python
 	}
 
 	# Deleting a doorbell, removing someone, and the account (module 7): the
@@ -92,14 +102,27 @@
 		method DELETE
 	}
 	handle @removals {
-		reverse_proxy host.docker.internal:8000
+		import python
 	}
 	@accounts path_regexp ^/api/auth/(me|sign-out-everywhere)/?$
 	handle @accounts {
-		reverse_proxy host.docker.internal:8000
+		import python
 	}
 
-	# Everything else, the browsers' and doorbells' sockets included: Node.
+	# The screens and the live view (module 9): the Python server. The
+	# browsers' socket, the way in to a doorbell's call, the two turns, and
+	# recordings made from the live view. What the doorbell says about its
+	# call comes through the inbox, which the Python worker reads.
+	@screens path_regexp ^/signal/?$
+	handle @screens {
+		import python
+	}
+	@liveview path_regexp ^/api/devices/[^/]+/(live|talk|record|recordings)(/.*)?$
+	handle @liveview {
+		import python
+	}
+
+	# Everything else: Node.
 	handle {
 		reverse_proxy host.docker.internal:4400
 	}
