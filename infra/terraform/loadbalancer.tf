@@ -1,22 +1,19 @@
-# The load balancer in front of the API: step 4, phase B of the backend
-# rewrite. While the backend moves from Node to Python a module at a time,
-# this is what sends each route to the server that owns it. Today
-# everything goes to Node, through Caddy on the server; a listener rule
-# per module will send that module's paths to the Python service when it
-# moves.
+# The load balancer in front of the API, which sends everything to the
+# Python server's copies (server.tf). Made in step 4, phase B of the
+# backend rewrite, to move the API from Node to Python a module at a time:
+# a listener rule per module sent its paths to Python, a share at a time,
+# and the rest went to Node, through Caddy on the EC2 instance. Node was
+# switched off on 2026-12-30, and its instance and Caddy went with it.
 #
-# TLS ends here, with an ACM certificate (free, renewed by AWS). Caddy
-# takes the ALB's traffic as plain HTTP on 8080, which only the ALB can
-# reach, and adds the security headers and compression as before. Caddy's
-# own HTTPS site on the Elastic IP stays up as the way back: set
-# api_via_load_balancer to false and the DNS record points at it again.
+# TLS ends here, with an ACM certificate (free, renewed by AWS); the server
+# takes plain HTTP from the ALB alone and adds the security headers itself.
 #
 # About $27 a month: the ALB's hours, a fraction of an LCU, and the two
 # public IPv4 addresses it holds.
 
-# An ALB needs subnets in two availability zones. The server stays in the
-# first; this one holds only the ALB's second node. It shares the public
-# route table, so it reaches the internet the same way.
+# An ALB needs subnets in two availability zones: network.tf's and this
+# one, which the server's copies use too. It shares the public route
+# table, so it reaches the internet the same way.
 resource "aws_subnet" "public_b" {
   vpc_id            = aws_vpc.main.id
   cidr_block        = "10.20.2.0/24"
@@ -56,25 +53,6 @@ resource "aws_vpc_security_group_ingress_rule" "alb_https" {
   ip_protocol       = "tcp"
   from_port         = 443
   to_port           = 443
-}
-
-# Requests and health checks, to Caddy's plain-HTTP site.
-resource "aws_vpc_security_group_egress_rule" "alb_to_api" {
-  security_group_id            = aws_security_group.alb.id
-  referenced_security_group_id = aws_security_group.api.id
-  ip_protocol                  = "tcp"
-  from_port                    = 8080
-  to_port                      = 8080
-}
-
-# Plain HTTP, so only from the ALB: nothing on the internet reaches 8080,
-# and nothing reaches Node without TLS on the way in.
-resource "aws_vpc_security_group_ingress_rule" "api_from_alb" {
-  security_group_id            = aws_security_group.api.id
-  referenced_security_group_id = aws_security_group.alb.id
-  ip_protocol                  = "tcp"
-  from_port                    = 8080
-  to_port                      = 8080
 }
 
 # ---------------------------------------------------------------------
@@ -127,42 +105,11 @@ resource "aws_lb" "api" {
   # servers. The app and the doorbell send only standard names.
   drop_invalid_header_fields = true
 
-  # Like the server's termination protection: a stray delete is refused,
-  # Terraform's included, until this is turned off on purpose.
+  # A stray delete is refused, Terraform's included, until this is turned
+  # off on purpose: the API's address is in every doorbell.
   enable_deletion_protection = true
 
   tags = { Name = "porchlight-api" }
-}
-
-# Node, through Caddy's plain-HTTP site. Health is Node's own check, so a
-# Node that's down shows as unhealthy here (and in the alarm below).
-resource "aws_lb_target_group" "node" {
-  name        = "porchlight-node"
-  vpc_id      = aws_vpc.main.id
-  target_type = "instance"
-  protocol    = "HTTP"
-  port        = 8080
-
-  # Node's deploys stop and start the one copy; there's nothing to drain
-  # to, so waiting the default five minutes would only slow a rebuild.
-  deregistration_delay = 30
-
-  health_check {
-    path                = "/api/health"
-    matcher             = "200"
-    interval            = 15
-    timeout             = 5
-    healthy_threshold   = 2
-    unhealthy_threshold = 3
-  }
-
-  tags = { Name = "porchlight-node" }
-}
-
-resource "aws_lb_target_group_attachment" "node" {
-  target_group_arn = aws_lb_target_group.node.arn
-  target_id        = aws_instance.api.id
-  port             = 8080
 }
 
 # TLS 1.2 and 1.3 with forward-secret AES-GCM only, and post-quantum key

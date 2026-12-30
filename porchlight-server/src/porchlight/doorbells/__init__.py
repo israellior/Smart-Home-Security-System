@@ -3,7 +3,7 @@ naming and preferences; claiming with a code; share codes and members;
 Wi-Fi; the faces a doorbell knows. Also the doorbell's own calls: its
 identity (/self) and its IoT certificate.
 
-Moves from Node one part at a time in step 4. Moved so far:
+Moved from Node one part at a time in step 4:
 - since Events (2026-12-25): the two checks of who may touch a doorbell,
   one of its people or the doorbell itself (Node's requireDeviceAccess and
   requireDevice), and who wants to hear about it;

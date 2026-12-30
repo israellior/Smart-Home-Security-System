@@ -68,7 +68,8 @@ def _person(document: Document) -> Person:
 class People:
     """A Repository over `users`: the rest of the module asks for people,
     and only this class knows they are documents. It writes them as Node's
-    Mongoose does (models/User.js), since Node reads them too."""
+    Mongoose did (models/User.js), so the people Node made and the people
+    made since look alike."""
 
     def __init__(self, db: AsyncDatabase[Document]) -> None:
         self._users = db["users"]

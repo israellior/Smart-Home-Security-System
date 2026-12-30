@@ -6,185 +6,14 @@ locals {
 data "aws_caller_identity" "current" {}
 
 # ---------------------------------------------------------------------
-# The instance's own identity: what the server itself may do.
-# ---------------------------------------------------------------------
-
-resource "aws_iam_role" "api" {
-  name = "porchlight-api-instance"
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow"
-      Principal = { Service = "ec2.amazonaws.com" }
-      Action    = "sts:AssumeRole"
-    }]
-  })
-}
-
-resource "aws_iam_instance_profile" "api" {
-  name = "porchlight-api-instance"
-  role = aws_iam_role.api.name
-}
-
-# Session Manager (the replacement for SSH) and Run Command (how deploys
-# arrive) both need this.
-resource "aws_iam_role_policy_attachment" "ssm_core" {
-  role       = aws_iam_role.api.name
-  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
-}
-
-resource "aws_iam_role_policy" "api" {
-  name = "porchlight-api"
-  role = aws_iam_role.api.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid      = "ReadSecrets"
-        Effect   = "Allow"
-        Action   = ["ssm:GetParametersByPath", "ssm:GetParameters"]
-        Resource = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${local.param_prefix}*"
-      },
-      {
-        # SecureString values are encrypted under the aws/ssm key; this
-        # lets them be decrypted only when the request comes through SSM.
-        Sid       = "DecryptSecretsViaSsm"
-        Effect    = "Allow"
-        Action    = "kms:Decrypt"
-        Resource  = "*"
-        Condition = { StringEquals = { "kms:ViaService" = "ssm.${var.region}.amazonaws.com" } }
-      },
-      {
-        Sid      = "PullImages"
-        Effect   = "Allow"
-        Action   = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"]
-        Resource = aws_ecr_repository.api.arn
-      },
-      {
-        # Account-wide by design: this call has no resource to scope to.
-        Sid      = "EcrAuth"
-        Effect   = "Allow"
-        Action   = "ecr:GetAuthorizationToken"
-        Resource = "*"
-      },
-      {
-        Sid      = "FetchReleases"
-        Effect   = "Allow"
-        Action   = "s3:GetObject"
-        Resource = "${aws_s3_bucket.releases.arn}/*"
-      },
-      {
-        Sid      = "ShipLogs"
-        Effect   = "Allow"
-        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-        Resource = "${aws_cloudwatch_log_group.app.arn}:*"
-      },
-      {
-        # Write-only: the server can add a backup but cannot read, list or
-        # delete one, so a compromised server can neither steal the
-        # backups nor destroy them (versioning covers overwrites - see
-        # storage.tf).
-        Sid      = "WriteDbBackups"
-        Effect   = "Allow"
-        Action   = "s3:PutObject"
-        Resource = "${aws_s3_bucket.db_backups.arn}/*"
-      },
-      {
-        # What the doorbells say (iot.tf): take a message, delete it once
-        # handled, or change how long it stays hidden - zero to hand it
-        # back for an early retry, longer for a slow handler. Not
-        # SendMessage: only IoT Core puts messages in. Unused once Node's
-        # INBOX_READER says python (config.tf): the Python worker reads.
-        Sid      = "ReadDeviceInbox"
-        Effect   = "Allow"
-        Action   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility"]
-        Resource = aws_sqs_queue.device_inbox.arn
-      },
-      {
-        # Commands to a doorbell, through the IoT Data API - an HTTPS call,
-        # no MQTT connection of the server's own. Down topics only: the
-        # server can never publish on a doorbell's up topics and pass for
-        # one.
-        Sid      = "CommandDoorbells"
-        Effect   = "Allow"
-        Action   = "iot:Publish"
-        Resource = "${local.iot_arn}:topic/porchlight/*/down/*"
-      },
-      {
-        # A doorbell's certificate, signed from its own request in exchange
-        # for its credential (devicelink/certificates.js). Signing has no
-        # resource to scope to: the certificate does not exist yet.
-        Sid      = "SignDoorbellCertificates"
-        Effect   = "Allow"
-        Action   = "iot:CreateCertificateFromCsr"
-        Resource = "*"
-      },
-      {
-        # Then attaching it, and retiring the one it replaces - or all of
-        # them, for a doorbell deleted or re-minted. Doorbells' things and
-        # certificates only, and the one policy they get: the server cannot
-        # attach any other.
-        Sid    = "ManageDoorbellIdentities"
-        Effect = "Allow"
-        Action = [
-          "iot:DescribeThing", "iot:CreateThing", "iot:DeleteThing",
-          "iot:ListThingPrincipals", "iot:AttachThingPrincipal", "iot:DetachThingPrincipal",
-          "iot:UpdateCertificate", "iot:DeleteCertificate",
-          "iot:ListAttachedPolicies", "iot:AttachPolicy", "iot:DetachPolicy"
-        ]
-        Resource = [
-          "${local.iot_arn}:thing/*",
-          "${local.iot_arn}:cert/*",
-          aws_iot_policy.doorbell.arn
-        ]
-      },
-      {
-        # Live video (the API's config/video.js): each doorbell's KVS
-        # channel and stream, made, linked and deleted by the API; and its
-        # viewers, whose URLs the API signs (ConnectAsViewer) and whom it
-        # joins to the doorbell's storage session. Only porchlight-*, the
-        # names the API gives them. Never ConnectAsMaster or PutMedia: the
-        # API cannot be a doorbell. Joining a viewer is checked against the
-        # stream too - DescribeStream and GetDataEndpoint, AWS's refusal says;
-        # PutMedia is checked only for whoever writes, which is the doorbell.
-        Sid    = "DoorbellVideo"
-        Effect = "Allow"
-        Action = [
-          "kinesisvideo:CreateSignalingChannel", "kinesisvideo:DescribeSignalingChannel",
-          "kinesisvideo:DeleteSignalingChannel",
-          "kinesisvideo:CreateStream", "kinesisvideo:DescribeStream", "kinesisvideo:DeleteStream",
-          "kinesisvideo:GetDataEndpoint",
-          "kinesisvideo:DescribeMediaStorageConfiguration", "kinesisvideo:UpdateMediaStorageConfiguration",
-          "kinesisvideo:GetSignalingChannelEndpoint", "kinesisvideo:GetIceServerConfig",
-          "kinesisvideo:ConnectAsViewer", "kinesisvideo:JoinStorageSessionAsViewer"
-        ]
-        Resource = [
-          "${local.kvs_arn}:channel/porchlight-*/*",
-          "${local.kvs_arn}:stream/porchlight-*/*"
-        ]
-      },
-      {
-        # "Sign out everywhere" and deleting an account: the only two things
-        # the API does to a person's Cognito identities. Reading one needs
-        # nothing - GetUser takes the person's own access token.
-        Sid      = "EndUserSessions"
-        Effect   = "Allow"
-        Action   = ["cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminDeleteUser"]
-        Resource = aws_cognito_user_pool.users.arn
-      }
-    ]
-  })
-}
-
-# ---------------------------------------------------------------------
-# Object storage: the identity the API signs storage URLs with.
+# Object storage: the identity the server signs its two-hour links with.
 #
-# A user with a long-lived key, not the instance role, on purpose. A
+# A user with a long-lived key, not the task role, on purpose. A
 # presigned URL is only good while the credentials that signed it are,
-# and the instance role's credentials are temporary: a URL signed late in
-# their life dies early, whatever expiry it was given. The doorbell needs
-# two-hour URLs for face photos and OTA bundles, and only a user's key
-# can promise that (up to seven days).
+# and a role's credentials are temporary: a URL signed late in their life
+# dies early, whatever expiry it was given. The doorbell needs two-hour
+# URLs for face photos and OTA bundles, and only a user's key can promise
+# that (up to seven days). Everything else signs with the task role.
 #
 # The user can touch this one bucket and nothing else, and has no console
 # password. Its key is created in the console and stored with
@@ -345,7 +174,7 @@ resource "aws_iam_role_policy" "deploy" {
           "ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart",
           "ecr:CompleteLayerUpload", "ecr:PutImage", "ecr:BatchGetImage", "ecr:DescribeImages"
         ]
-        Resource = [aws_ecr_repository.api.arn, aws_ecr_repository.server.arn]
+        Resource = aws_ecr_repository.server.arn
       },
       # The Python server (.github/workflows/deploy-server.yml): copy the
       # newest task definition with a new image, register it, and roll the
@@ -376,31 +205,8 @@ resource "aws_iam_role_policy" "deploy" {
           StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" }
         }
       },
-      {
-        Sid      = "UploadRelease"
-        Effect   = "Allow"
-        Action   = "s3:PutObject"
-        Resource = "${aws_s3_bucket.releases.arn}/*"
-      },
-      {
-        # Run Command against this one instance, with the one stock
-        # document that runs a shell script - and nothing else.
-        Sid    = "RunDeploy"
-        Effect = "Allow"
-        Action = "ssm:SendCommand"
-        Resource = [
-          aws_instance.api.arn,
-          "arn:aws:ssm:${var.region}::document/AWS-RunShellScript"
-        ]
-      },
-      {
-        Sid      = "WatchDeploy"
-        Effect   = "Allow"
-        Action   = ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations"]
-        Resource = "*"
-      },
       # The web app (.github/workflows/deploy-web.yml). The same role as the
-      # API's: both workflows run in the `production` environment and so
+      # server's: both workflows run in the `production` environment and so
       # present the same OIDC subject - two roles trusting one subject
       # would not keep them apart, only look as if they did.
       {

@@ -42,14 +42,12 @@ resource "aws_cloudwatch_metric_alarm" "device_inbox_dead_letters" {
 }
 
 # Messages waiting longer than anything healthy leaves them: nothing is
-# reading - the Python worker (worker.tf) and, until its INBOX_READER
-# says python, Node. Down, or paused because the database is not
-# answering (devicelink/_inbox.py, devicelink/inbox.js) - which keeps
-# every message safe, and also quiet. Doorbells' alerts are waiting
-# either way.
+# reading - the Python worker (worker.tf) is down, or paused because the
+# database is not answering (devicelink/_inbox.py) - which keeps every
+# message safe, and also quiet. Doorbells' alerts are waiting either way.
 resource "aws_cloudwatch_metric_alarm" "device_inbox_stuck" {
   alarm_name        = "porchlight-device-inbox-stuck"
-  alarm_description = "Doorbell messages have waited over five minutes: nothing is reading porchlight-device-inbox. Check the porchlight-worker service and its logs (stream prefix worker/), Node if its INBOX_READER is node, then the database."
+  alarm_description = "Doorbell messages have waited over five minutes: nothing is reading porchlight-device-inbox. Check the porchlight-worker service and its logs (stream prefix worker/), then the database."
 
   namespace   = "AWS/SQS"
   metric_name = "ApproximateAgeOfOldestMessage"

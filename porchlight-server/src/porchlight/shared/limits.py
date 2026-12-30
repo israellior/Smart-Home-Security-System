@@ -1,7 +1,7 @@
 """Limits on how often someone may do something, counted in the database.
 
-Node keeps these counts in one process's memory, so behind a load balancer
-each copy would count on its own (quirk 3). Here every copy counts in one
+Node kept these counts in one process's memory, so behind a load balancer
+each copy would have counted on its own (quirk 3). Here every copy counts in one
 place, the `ratelimits` collection, with no Redis to run. The windows are
 fixed, as in Node: a burst across a window's edge can get twice the limit,
 which is fine for a limit whose job is to stop floods, not to be exact.

@@ -64,8 +64,8 @@ def configure(level: int = logging.INFO) -> None:
 
 def _routine_health_check(scope: Scope, headers: dict[bytes, bytes], status: int) -> bool:
     """The load balancer asks every 15 seconds from each zone, which would
-    be most of the log. As in Caddy's log_skip in front of Node, those lines
-    go; unlike there, one that fails is still logged."""
+    be most of the log. As Caddy's log_skip did in front of Node, those
+    lines go; unlike there, one that fails is still logged."""
     return (
         status == 200
         and scope["path"] == "/api/health"

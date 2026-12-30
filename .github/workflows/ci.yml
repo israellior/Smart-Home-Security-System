@@ -3,9 +3,8 @@
 # The deploy workflows build only on a push to main, so until now a broken
 # change - a Dependabot major among them - was first built on its way to
 # prod. This runs on every pull request and every push to development:
-# the backend's unit tests and its image, the Python server's checks and
-# its image, the web app's build, and Terraform's formatting and
-# validation.
+# the Python server's checks and its image, the web app's build, and
+# Terraform's formatting and validation.
 #
 # It deploys nothing and holds no credentials: no secrets, no OIDC token,
 # and a read-only token. That is also why Dependabot's pull requests,
@@ -28,36 +27,6 @@ permissions:
   contents: read
 
 jobs:
-  backend:
-    name: Backend tests and image
-    # arm64, like the server, so the image built here is the one it runs.
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: porchlight-backend
-    steps:
-      # Pinned to commits, as in the deploy workflows; Dependabot keeps
-      # the SHA and the version comment in step.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: porchlight-backend/package-lock.json
-
-      - name: Unit tests
-        run: |
-          npm ci
-          npm test
-
-      # The same build deploy-api.yml runs, without the push. It catches a
-      # base image Dependabot moved, or a file the Dockerfile copies that
-      # is gone.
-      - name: Build the image
-        run: docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t porchlight-api:ci .
-
   server:
     name: Python server checks and image
     # arm64, like the Fargate tasks that will run the image.

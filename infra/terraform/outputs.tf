@@ -18,9 +18,6 @@ output "github_variables" {
   value = {
     AWS_REGION      = var.region
     AWS_DEPLOY_ROLE = aws_iam_role.deploy.arn
-    ECR_REPOSITORY  = aws_ecr_repository.api.repository_url
-    RELEASE_BUCKET  = aws_s3_bucket.releases.bucket
-    INSTANCE_ID     = aws_instance.api.id
     API_URL         = "https://${local.api_host}"
     # The web app (deploy-web.yml). WEB_URL is where the deploy checks the
     # result - the real domain, so the check covers DNS and the certificate

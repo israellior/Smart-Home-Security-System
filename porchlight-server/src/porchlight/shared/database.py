@@ -1,10 +1,11 @@
-"""Helpers for writing documents the way the Node server's Mongoose does.
+"""Helpers for writing documents the way the Node server's Mongoose did.
 
-Until step 4 ends, both servers read and write the same database, so a
-document either one writes must look the same to the other: the same
-field names, ObjectIds where Mongoose keeps ObjectIds, `createdAt` and
-`updatedAt` on every write (Mongoose's timestamps), and `__v: 0` on a new
-document (Mongoose's version key).
+Node and this server shared the database through the move (step 4), so a
+document either one wrote had to look the same to the other, and the
+documents Node wrote are still most of it: the same field names, ObjectIds
+where Mongoose kept ObjectIds, `createdAt` and `updatedAt` on every write
+(Mongoose's timestamps), and `__v: 0` on a new document (Mongoose's
+version key).
 """
 
 import logging

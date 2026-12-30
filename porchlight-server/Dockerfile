@@ -1,13 +1,14 @@
 # The Porchlight server: one image for both parts. The command picks the
 # part, `porchlight api` (the default) or `porchlight worker`, so each ECS
-# service sets its own.
+# service sets its own; `porchlight mint`, the doorbell factory, is run by
+# hand in a running api (infra/README.md, step 10).
 #
 # Built for linux/arm64 in CI (Fargate on Graviton). It builds unchanged
 # for amd64 on a laptop, since uv picks each library's wheel for the
 # platform it builds on.
 #
-# The images are pinned by digest, as in porchlight-backend/Dockerfile: the
-# same commit always builds on the same base. Dependabot opens a PR when a
+# The images are pinned by digest: the same commit always builds on the
+# same base. Dependabot opens a PR when a
 # tag moves, which is how security fixes still arrive.
 FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
 

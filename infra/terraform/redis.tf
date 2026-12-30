@@ -1,26 +1,25 @@
 # ---------------------------------------------------------------------
-# Redis: the noticeboard the two servers share while the backend is
-# rewritten (docs/backend-rewrite-plan.md, "Live connections").
+# Redis: the noticeboard the server's copies share (made for the backend
+# rewrite, docs/backend-rewrite-plan.md, "Live connections").
 #
-# The Python server publishes live news for the browsers' sockets, which
-# Node holds and passes on, and orders for the live connections Node
-# still keeps; its copies also take leases, so that one copy does a job
-# meant to be done once (the hourly clean-up, the update round). None of
-# it is kept: a message is gone once delivered and a lease ends on its
-# own, so there is nothing to back up.
+# The api's copies publish live news for the browsers' sockets each copy
+# holds, and orders for the live connections; they keep the live calls and
+# the turns there, and take leases, so that one copy does a job meant to
+# be done once (the hourly clean-up, the update round). Nothing in it is
+# worth keeping: a message is gone once delivered, and a lease, a call and
+# a turn end on their own, so there is nothing to back up.
 #
 # ElastiCache Serverless for Valkey: billed for what it holds (100 MB at
 # least, about $6.86 a month in Ireland) and the work it does, which at a
 # few messages a minute is cents. Encrypted in transit always.
 #
-# Each server signs in as its own Redis user with its AWS role, as each
-# signs in to the database: the password is a pass the server signs
-# itself, good for 15 minutes (porchlight-server/src/porchlight/shared/
-# redis.py and porchlight-backend/src/signaling/awsPass.js). No password
-# exists to be kept, leaked or changed. The Python server's worker
-# (worker.tf) is a third user with the same access. The bench gives the
-# api and Node the same access (porchlight-server/contract-tests/bench/
-# compose.yaml), so a command this access refuses fails there first.
+# The api and the worker (worker.tf) each sign in as their own Redis user
+# with their AWS role, as they sign in to the database: the password is a
+# pass the server signs itself, good for 15 minutes (porchlight-server/
+# src/porchlight/shared/redis.py). No password exists to be kept, leaked
+# or changed. The bench gives the api the same access (porchlight-server/
+# contract-tests/bench/compose.yaml), so a command this access refuses
+# fails there first. Node's server had a user of its own until 2026-12-30.
 # ---------------------------------------------------------------------
 
 locals {
@@ -46,17 +45,6 @@ resource "aws_elasticache_user" "server" {
   }
 }
 
-resource "aws_elasticache_user" "api" {
-  user_id       = "porchlight-api"
-  user_name     = "porchlight-api"
-  engine        = "valkey"
-  access_string = local.redis_access
-
-  authentication_mode {
-    type = "iam"
-  }
-}
-
 # The Python worker (worker.tf, step 4, module 8).
 resource "aws_elasticache_user" "worker" {
   user_id       = "porchlight-worker"
@@ -74,9 +62,7 @@ resource "aws_elasticache_user" "worker" {
 resource "aws_elasticache_user_group" "main" {
   user_group_id = "porchlight"
   engine        = "valkey"
-  user_ids = [
-    aws_elasticache_user.server.user_id, aws_elasticache_user.api.user_id, aws_elasticache_user.worker.user_id,
-  ]
+  user_ids      = [aws_elasticache_user.server.user_id, aws_elasticache_user.worker.user_id]
 }
 
 resource "aws_security_group" "redis" {
@@ -94,17 +80,10 @@ resource "aws_vpc_security_group_ingress_rule" "redis_from_server" {
   to_port                      = 6379
 }
 
-resource "aws_vpc_security_group_ingress_rule" "redis_from_api" {
-  security_group_id            = aws_security_group.redis.id
-  referenced_security_group_id = aws_security_group.api.id
-  ip_protocol                  = "tcp"
-  from_port                    = 6379
-  to_port                      = 6379
-}
-
 # The Python worker's. (The group's description still says "the two
-# servers": AWS can't change a description, so Terraform would replace
-# the group, which the cache is using.)
+# servers", from when they were Node and Python: AWS can't change a
+# description, so Terraform would replace the group, which the cache is
+# using.)
 resource "aws_vpc_security_group_ingress_rule" "redis_from_worker" {
   security_group_id            = aws_security_group.redis.id
   referenced_security_group_id = aws_security_group.worker.id
@@ -167,32 +146,4 @@ resource "aws_iam_role_policy" "worker_task_redis" {
       Resource = [aws_elasticache_serverless_cache.main.arn, aws_elasticache_user.worker.arn]
     }]
   })
-}
-
-resource "aws_iam_role_policy" "api_redis" {
-  name = "redis"
-  role = aws_iam_role.api.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Sid      = "SignInToRedis"
-      Effect   = "Allow"
-      Action   = "elasticache:Connect"
-      Resource = [aws_elasticache_serverless_cache.main.arn, aws_elasticache_user.api.arn]
-    }]
-  })
-}
-
-# Node's two settings, read at each release (deploy.sh). The Python
-# server's are in its task definition (server.tf). Neither is a secret.
-resource "aws_ssm_parameter" "redis_url" {
-  name  = "${local.param_prefix}/app/REDIS_URL"
-  type  = "String"
-  value = "rediss://${aws_elasticache_user.api.user_name}@${local.redis_url}"
-}
-
-resource "aws_ssm_parameter" "redis_iam_cache" {
-  name  = "${local.param_prefix}/app/REDIS_IAM_CACHE"
-  type  = "String"
-  value = aws_elasticache_serverless_cache.main.name
 }

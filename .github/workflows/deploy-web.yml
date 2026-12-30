@@ -1,7 +1,7 @@
 # Builds the web app and publishes it to S3, behind CloudFront.
 #
 # Runs on pushes to main that touch the frontend, and on demand. The API
-# has its own workflow, deploy-api.yml. WEB_URL is where it checks its
+# has its own workflow, deploy-server.yml. WEB_URL is where it checks its
 # work: the real domain, so the check covers DNS and the certificate too.
 #
 # No AWS keys here either: the job proves who it is with an OIDC token,
@@ -42,9 +42,8 @@ jobs:
       id-token: write # the OIDC token AWS trades for credentials
 
     steps:
-      # Pinned to commits, not tags, for the same reason as deploy-api.yml:
-      # a tag can be moved to different code, and this job can write to
-      # production.
+      # Pinned to commits, not tags, as in deploy-server.yml: a tag can be
+      # moved to different code, and this job can write to production.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

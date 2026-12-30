@@ -1,6 +1,6 @@
 """This copy's ear on Redis: the news channel and the orders channel, each
 message handed to the Hub, where this copy's screens hear it (Node's
-signaling/news.js, which does the same for Node's screens until it stops).
+signaling/news.js did the same for Node's screens, until 2026-12-30).
 
 Sharded pub/sub (SSUBSCRIBE), which ElastiCache Serverless runs inside and
 which spreads across a cluster's shards as it grows. The client reconnects
